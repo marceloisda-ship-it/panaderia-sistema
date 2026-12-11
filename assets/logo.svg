@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="48" viewBox="0 0 260 48">
+  <!-- Pan (hogaza) con cortes, en el café de la carta de precios -->
+  <g transform="translate(4 8)" fill="none" stroke="#5A3A24" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 22c-2-9 6-17 17-17s19 8 17 17c-.6 2.6-2.6 4-5.4 4H8.4C5.6 26 3.6 24.6 3 22z" fill="#E8D5BC"/>
+    <path d="M12 10.5l4 6.5"/>
+    <path d="M19 8.5l4 7.5"/>
+    <path d="M26 9.5l4 6.5"/>
+  </g>
+  <text x="52" y="31" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700" fill="#3B2617" letter-spacing="0.5">La Panadería</text>
+</svg>

@@ -556,6 +556,41 @@ las recetas mezclaba cualquier ítem en `unidad`.
   recibir el resto del feedback del usuario sobre Stock; insumos que no
   son empaque (papel mantequilla, guantes) aún no se descuentan por pan.
 
+### 2026-12-11 — Stock validado; respaldo
+
+- El usuario confirmó que la app arranca con la v5 y que usa Stock a
+  diario sin problemas; cargó inventario inicial y mínimos de casi todos
+  los ingredientes, y el aviso de faltantes por pedido funciona.
+- **Respaldo de Supabase** hecho (`respaldos_supabase/2026-12-11_1535`,
+  fuera del repo porque contiene datos de clientes).
+- **Decisión**: los insumos que no son empaque (papel mantequilla,
+  guantes, limpieza) no se descontarán por pan; no son el centro del
+  negocio y basta con controlarlos por compras, conteo y merma.
+
+### 2026-12-11 — Interfaz: menú por grupos y tema visual (entrega 1 de 3)
+
+El usuario sentía la app desordenada y poco profesional (menú de radio
+con 8 módulos sueltos) y lenta.
+
+- **Navegación** con `st.navigation` en grupos: *Día a día* (Inicio,
+  Pedidos, Clientes), *Dinero* (Flujo de caja, Por cobrar), *Producción*
+  (Recetas, Stock, Ingredientes e insumos) y *Configuración* (Ajustes).
+  Íconos Material, logo (`assets/logo.svg`) y URL propia por página.
+- **Ajustes** reúne lo que estaba repartido: Costos indirectos (antes
+  módulo propio), Capacidad de producción (antes en Pedidos), Comisiones
+  (antes en Caja) y días de aviso de Cobranza (antes en Por cobrar).
+- **Por cobrar** pasa a ser página propia (sale de Pedidos).
+- Las pestañas internas usan control segmentado (`selector_vista`) en vez
+  de radio horizontal.
+- **Tema** en `.streamlit/config.toml` con los colores de la carta de
+  precios (crema, café, dorado), Inter + Playfair Display. `.gitignore`
+  ahora solo excluye `secrets.toml`.
+- **Medición de tiempos**: al pie del menú lateral se ve cuánto tardó la
+  pantalla y cuántas consultas fueron a Supabase; también queda en los
+  logs de "Manage app" (`[tiempos] …`). Para decidir qué optimizar.
+- Próximas entregas: (2) Nuevo pedido en una sola pantalla, (3) unir
+  Ingredientes y Stock en "Inventario".
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica

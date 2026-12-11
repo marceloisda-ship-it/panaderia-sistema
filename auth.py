@@ -24,7 +24,8 @@ def _cliente():
 
 
 def mostrar_login():
-    st.title("🥖 Panadería · Ingresar")
+    st.title("La Panadería")
+    st.caption("Sistema de gestión · Ingresa con tu cuenta")
     with st.form("login"):
         email = st.text_input("Correo")
         password = st.text_input("Contraseña", type="password")
@@ -49,8 +50,9 @@ def mostrar_sesion_activa():
     if not usuario:
         return
 
-    st.sidebar.caption(f"Sesión: {usuario['email']}")
-    if st.sidebar.button("Cerrar sesión"):
+    st.sidebar.divider()
+    st.sidebar.caption(f":material/account_circle: {usuario['email']}")
+    if st.sidebar.button("Cerrar sesión", icon=":material/logout:", type="tertiary"):
         try:
             _cliente().auth.sign_out()
         except Exception:

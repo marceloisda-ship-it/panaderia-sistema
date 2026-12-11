@@ -1,0 +1,41 @@
+# Tema visual de la app, con los colores de la carta de precios:
+# fondo crema, café oscuro como color principal y acentos dorados.
+# (secrets.toml, en esta misma carpeta, NO va a git.)
+
+[theme]
+base = "light"
+primaryColor = "#5A3A24"
+backgroundColor = "#FBF8F3"
+secondaryBackgroundColor = "#F3EBDF"
+textColor = "#2E2118"
+linkColor = "#8A5A32"
+borderColor = "#E4D7C5"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "10px"
+buttonRadius = "8px"
+font = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "'Playfair Display':https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&display=swap"
+baseFontSize = 15
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+linkUnderline = false
+
+redColor = "#B3412E"
+orangeColor = "#C27A2C"
+yellowColor = "#C9A227"
+greenColor = "#5E7D3A"
+blueColor = "#3F6E8C"
+violetColor = "#7A5C8C"
+grayColor = "#8C7A6B"
+
+chartCategoricalColors = ["#5A3A24", "#C08A52", "#7E8F5A", "#B3412E", "#D9B48A", "#3F6E8C", "#8C7A6B"]
+
+dataframeBorderColor = "#E4D7C5"
+dataframeHeaderBackgroundColor = "#F3EBDF"
+
+[theme.sidebar]
+backgroundColor = "#F3EBDF"
+secondaryBackgroundColor = "#EADFCF"
+textColor = "#2E2118"
+borderColor = "#E0D2BF"
+primaryColor = "#5A3A24"

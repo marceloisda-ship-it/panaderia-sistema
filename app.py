@@ -10,12 +10,13 @@ Para ejecutar:
 """
 
 import calendar
+import time
 from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 
-from db import inicializar_db, VERSION_ESQUEMA
+from db import inicializar_db, VERSION_ESQUEMA, metricas_consultas, reiniciar_metricas
 import auth
 import ingredientes as mod_ing
 import stock as mod_stock
@@ -27,7 +28,10 @@ import pedidos as mod_pedidos
 import clientes as mod_clientes
 import dashboard as mod_dash
 
-st.set_page_config(page_title="Panadería · Gestión", page_icon="🥖", layout="wide")
+_T0 = time.perf_counter()
+reiniciar_metricas()
+
+st.set_page_config(page_title="La Panadería · Gestión", page_icon="🥖", layout="wide")
 
 if not st.session_state.get("usuario"):
     auth.mostrar_login()
@@ -57,6 +61,19 @@ _inicializar_db_una_vez(VERSION_ESQUEMA)
 
 def mostrar_error(e: Exception):
     st.error(f"Error: {e}")
+
+
+def selector_vista(opciones: list[str], key: str) -> str:
+    """Barra de pestañas de una sección (control segmentado). Solo corre
+    la vista elegida: st.tabs ejecutaría todas en cada interacción, y
+    contra Supabase eso son consultas de más por click."""
+    if st.session_state.get(key) not in opciones:
+        # Valor viejo (vista renombrada o movida a otra página).
+        st.session_state.pop(key, None)
+    return st.segmented_control(
+        "Sección", opciones, default=opciones[0], required=True,
+        key=key, label_visibility="collapsed", width="stretch",
+    )
 
 
 def selector_ingrediente(label: str, key: str, solo_tipo: str | None = None):
@@ -172,15 +189,8 @@ def selector_tipo_categoria(key: str, tipo_actual: str = "ingrediente", categori
 
 
 def seccion_ingredientes():
-    st.header("🧂 Ingredientes e insumos")
-    # Selector en vez de st.tabs: st.tabs ejecuta el contenido de TODAS las
-    # pestañas en cada interacción, y contra Supabase eso son consultas de
-    # más por click. Con este selector solo corre la sección activa.
-    vista = st.radio(
-        "Sección",
+    vista = selector_vista(
         ["Listado", "Agregar", "Actualizar precio", "Historial de precio", "Eliminar"],
-        horizontal=True,
-        label_visibility="collapsed",
         key="vista_ingredientes",
     )
 
@@ -321,12 +331,8 @@ def _fmt_cantidad(valor: float, unidad: str) -> str:
 
 
 def seccion_stock():
-    st.header("📦 Stock")
-    vista = st.radio(
-        "Sección",
+    vista = selector_vista(
         ["Resumen", "Registrar compra", "Contar / ajustar", "Por reponer", "Movimientos", "Configurar"],
-        horizontal=True,
-        label_visibility="collapsed",
         key="vista_stock",
     )
 
@@ -511,15 +517,8 @@ def seccion_stock():
 # --- Sección: Recetas -------------------------------------------------
 
 def seccion_recetas():
-    st.header("🍞 Recetas")
-    # Selector en vez de st.tabs: st.tabs ejecuta el contenido de TODAS las
-    # pestañas en cada interacción, y contra Supabase eso son consultas de
-    # más por click. Con este selector solo corre la sección activa.
-    vista = st.radio(
-        "Sección",
+    vista = selector_vista(
         ["Reporte de rentabilidad", "Crear receta", "Editar ingredientes", "Detalle de receta"],
-        horizontal=True,
-        label_visibility="collapsed",
         key="vista_recetas",
     )
 
@@ -775,15 +774,8 @@ def seccion_recetas():
 # --- Sección: Flujo de caja ------------------------------------------------
 
 def seccion_caja():
-    st.header("💰 Flujo de caja")
-    # Selector en vez de st.tabs: st.tabs ejecuta el contenido de TODAS las
-    # pestañas en cada interacción, y contra Supabase eso son consultas de
-    # más por click. Con este selector solo corre la sección activa.
-    vista = st.radio(
-        "Sección",
-        ["Registrar ingreso", "Registrar gasto", "Movimientos", "Reporte por período", "Comisiones"],
-        horizontal=True,
-        label_visibility="collapsed",
+    vista = selector_vista(
+        ["Registrar ingreso", "Registrar gasto", "Movimientos", "Reporte por período"],
         key="vista_caja",
     )
 
@@ -902,54 +894,55 @@ def seccion_caja():
             else:
                 st.dataframe(df_cat, width='stretch')
 
-    elif vista == "Comisiones":
-        st.caption(
-            "Tasas que cobra el medio de pago electrónico (ej. Mercado Pago Point) al "
-            "cobrar con tarjeta. Al registrar el pago de un pedido con débito "
-            "o crédito, se registra automáticamente un gasto aparte por esta comisión, "
-            "junto al ingreso por el total del pedido. Actualiza estos valores el día que "
-            "cambies de tramo de ventas con el proveedor. La transferencia y el efectivo "
-            "no tienen comisión."
+
+def _ajustes_comisiones():
+    st.caption(
+        "Tasas que cobra el medio de pago electrónico (ej. Mercado Pago Point) al "
+        "cobrar con tarjeta. Al registrar el pago de un pedido con débito "
+        "o crédito, se registra automáticamente un gasto aparte por esta comisión, "
+        "junto al ingreso por el total del pedido. Actualiza estos valores el día que "
+        "cambies de tramo de ventas con el proveedor. La transferencia y el efectivo "
+        "no tienen comisión."
+    )
+    config_comisiones = mod_caja.obtener_configuracion_comisiones()
+    with st.form("form_comisiones"):
+        tasa_debito = st.number_input(
+            "Comisión débito, % del monto cobrado (sin IVA)",
+            min_value=0.0, max_value=100.0, step=0.01,
+            value=float(config_comisiones["tasa_debito_pct"] * 100),
         )
-        config_comisiones = mod_caja.obtener_configuracion_comisiones()
-        with st.form("form_comisiones"):
-            tasa_debito = st.number_input(
-                "Comisión débito, % del monto cobrado (sin IVA)",
-                min_value=0.0, max_value=100.0, step=0.01,
-                value=float(config_comisiones["tasa_debito_pct"] * 100),
-            )
-            tasa_credito = st.number_input(
-                "Comisión crédito, % del monto cobrado (sin IVA)",
-                min_value=0.0, max_value=100.0, step=0.01,
-                value=float(config_comisiones["tasa_credito_pct"] * 100),
-            )
-            iva = st.number_input(
-                "IVA sobre la comisión, %",
-                min_value=0.0, max_value=100.0, step=1.0,
-                value=float(config_comisiones["iva_pct"] * 100),
-            )
-            enviado = st.form_submit_button("Guardar")
-        if enviado:
-            try:
-                mod_caja.actualizar_configuracion_comisiones(tasa_debito / 100, tasa_credito / 100, iva / 100)
-                st.success("Comisiones actualizadas.")
-                st.rerun()
-            except Exception as e:
-                mostrar_error(e)
-
-        ejemplo_monto = 10000
-        comision_debito_ejemplo = mod_caja.calcular_comision(ejemplo_monto, "debito")
-        comision_credito_ejemplo = mod_caja.calcular_comision(ejemplo_monto, "credito")
-        st.caption(
-            f"Ejemplo: por un cobro de \\${ejemplo_monto:,.0f}, la comisión sería "
-            f"\\${comision_debito_ejemplo:,.2f} con débito o \\${comision_credito_ejemplo:,.2f} con crédito."
+        tasa_credito = st.number_input(
+            "Comisión crédito, % del monto cobrado (sin IVA)",
+            min_value=0.0, max_value=100.0, step=0.01,
+            value=float(config_comisiones["tasa_credito_pct"] * 100),
         )
+        iva = st.number_input(
+            "IVA sobre la comisión, %",
+            min_value=0.0, max_value=100.0, step=1.0,
+            value=float(config_comisiones["iva_pct"] * 100),
+        )
+        enviado = st.form_submit_button("Guardar")
+    if enviado:
+        try:
+            mod_caja.actualizar_configuracion_comisiones(tasa_debito / 100, tasa_credito / 100, iva / 100)
+            st.success("Comisiones actualizadas.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
+
+    ejemplo_monto = 10000
+    comision_debito_ejemplo = mod_caja.calcular_comision(ejemplo_monto, "debito")
+    comision_credito_ejemplo = mod_caja.calcular_comision(ejemplo_monto, "credito")
+    st.caption(
+        f"Ejemplo: por un cobro de \\${ejemplo_monto:,.0f}, la comisión sería "
+        f"\\${comision_debito_ejemplo:,.2f} con débito o \\${comision_credito_ejemplo:,.2f} con crédito."
+    )
 
 
-# --- Sección: Costos indirectos --------------------------------------------
+# --- Ajustes: costos indirectos -------------------------------------------
 
-def seccion_costos_indirectos():
-    st.header("⚡ Costos indirectos")
+
+def _ajustes_costos_indirectos():
     st.caption(
         "Estos valores se aplican automáticamente al costeo de todas las recetas "
         "(ver el desglose en Recetas → Detalle de receta)."
@@ -1494,6 +1487,23 @@ def _form_registrar_pago(pedido_id: int, sufijo: str):
             st.rerun()
 
 
+def _ajustes_cobranza():
+    config = mod_pedidos.obtener_configuracion_cobranza()
+    with st.form("form_config_cobranza"):
+        dias = st.number_input(
+            "Días desde la entrega para recordar el pago", min_value=0, step=1,
+            value=int(config["dias_recordatorio"]),
+            help="No es un plazo de pago: solo cuándo el sistema marca el pedido como 'toca recordar'.",
+        )
+        if st.form_submit_button("Guardar"):
+            try:
+                mod_pedidos.actualizar_dias_recordatorio(int(dias))
+                st.toast("Configuración de cobranza guardada.")
+                st.rerun()
+            except Exception as e:
+                mostrar_error(e)
+
+
 def _vista_por_cobrar():
     """Pedidos entregados sin pagar: cuánto se debe, hace cuántos días se
     entregó y a cuáles ya toca recordarles el pago."""
@@ -1507,21 +1517,6 @@ def _vista_por_cobrar():
     c2.metric("Monto adeudado", f"${total:,.0f}".replace(",", "."))
     c3.metric("🔔 Toca recordar", len(a_recordar),
               help=f"Entregados hace {config['dias_recordatorio']} día(s) o más.")
-
-    with st.expander(f"⚙️ Avisar a los {config['dias_recordatorio']} día(s) de la entrega"):
-        with st.form("form_config_cobranza"):
-            dias = st.number_input(
-                "Días desde la entrega para recordar el pago", min_value=0, step=1,
-                value=int(config["dias_recordatorio"]),
-                help="No es un plazo de pago: solo cuándo el sistema marca el pedido como 'toca recordar'.",
-            )
-            if st.form_submit_button("Guardar"):
-                try:
-                    mod_pedidos.actualizar_dias_recordatorio(int(dias))
-                    st.toast("Configuración de cobranza guardada.")
-                    st.rerun()
-                except Exception as e:
-                    mostrar_error(e)
 
     if not pedidos:
         st.success("No hay pedidos por cobrar. 🎉")
@@ -1684,32 +1679,20 @@ def _vista_linea_produccion():
 
 
 def seccion_pedidos():
-    st.header("📋 Pedidos")
     a_recordar = [p for p in mod_pedidos.listar_por_cobrar() if p["toca_recordar"]]
     if a_recordar:
         st.warning(
             f"🔔 {len(a_recordar)} pedido(s) entregado(s) sin pagar ya pasaron el plazo de aviso. "
             "Revísalos en **Por cobrar**."
         )
-    # Selector en vez de st.tabs: st.tabs ejecuta el contenido de TODAS las
-    # pestañas en cada interacción, y contra Supabase eso son decenas de
-    # consultas por click. Con este selector solo corre la sección activa.
-    if st.session_state.get("vista_pedidos") == "Detalle / Cobrar":  # nombre anterior
-        st.session_state["vista_pedidos"] = "Línea de producción"
-    vista = st.radio(
-        "Sección",
-        ["Planificación", "Agenda", "Crear pedido", "Agregar ítems", "Línea de producción", "Por cobrar",
-         "Capacidad de producción"],
-        horizontal=True,
-        label_visibility="collapsed",
+        st.page_link(PAGINAS["por_cobrar"], label="Ir a Por cobrar", icon=":material/arrow_forward:")
+    vista = selector_vista(
+        ["Planificación", "Agenda", "Crear pedido", "Agregar ítems", "Línea de producción"],
         key="vista_pedidos",
     )
 
     if vista == "Planificación":
         _vista_planificacion()
-
-    elif vista == "Por cobrar":
-        _vista_por_cobrar()
 
     elif vista == "Agenda":
         col1, col2, col3 = st.columns(3)
@@ -1942,45 +1925,39 @@ def seccion_pedidos():
     elif vista == "Línea de producción":
         _vista_linea_produccion()
 
-    elif vista == "Capacidad de producción":
-        config = mod_prod.obtener_configuracion()
-        with st.form("form_capacidad"):
-            horas = st.number_input(
-                "Horas al día dedicadas a producir",
-                min_value=0.0, step=0.5, value=float(config["horas_disponibles_dia"]),
-            )
-            enviado = st.form_submit_button("Guardar")
-        if enviado:
-            try:
-                mod_prod.actualizar_configuracion(horas)
-                st.success("Capacidad diaria actualizada.")
-                st.rerun()
-            except Exception as e:
-                mostrar_error(e)
 
-        st.divider()
-        fecha_consulta = st.date_input("Ver capacidad de un día", value=date.today(), key="fecha_capacidad")
-        cap = mod_prod.capacidad_dia(fecha_consulta.isoformat())
-        col1, col2, col3 = st.columns(3)
-        col1.metric("Disponible (min)", f"{cap['disponible_min']:.0f}")
-        col2.metric("Comprometido (min)", f"{cap['comprometido_min']:.0f}")
-        col3.metric("Libre (min)", f"{cap['libre_min']:.0f}")
-        if cap["sobrevendido"]:
-            st.warning("⚠ Este día ya está sobrevendido según tu capacidad configurada.")
+def _ajustes_capacidad():
+    config = mod_prod.obtener_configuracion()
+    with st.form("form_capacidad"):
+        horas = st.number_input(
+            "Horas al día dedicadas a producir",
+            min_value=0.0, step=0.5, value=float(config["horas_disponibles_dia"]),
+        )
+        enviado = st.form_submit_button("Guardar")
+    if enviado:
+        try:
+            mod_prod.actualizar_configuracion(horas)
+            st.success("Capacidad diaria actualizada.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
+
+    st.divider()
+    fecha_consulta = st.date_input("Ver capacidad de un día", value=date.today(), key="fecha_capacidad")
+    cap = mod_prod.capacidad_dia(fecha_consulta.isoformat())
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Disponible (min)", f"{cap['disponible_min']:.0f}")
+    col2.metric("Comprometido (min)", f"{cap['comprometido_min']:.0f}")
+    col3.metric("Libre (min)", f"{cap['libre_min']:.0f}")
+    if cap["sobrevendido"]:
+        st.warning("⚠ Este día ya está sobrevendido según tu capacidad configurada.")
 
 
 # --- Sección: Clientes ------------------------------------------------------
 
 def seccion_clientes():
-    st.header("👥 Clientes")
-    # Selector en vez de st.tabs: st.tabs ejecuta el contenido de TODAS las
-    # pestañas en cada interacción, y contra Supabase eso son consultas de
-    # más por click. Con este selector solo corre la sección activa.
-    vista = st.radio(
-        "Sección",
+    vista = selector_vista(
         ["Listado", "Agregar", "Ficha / Historial", "Reportes"],
-        horizontal=True,
-        label_visibility="collapsed",
         key="vista_clientes",
     )
 
@@ -2072,7 +2049,7 @@ NOMBRES_MESES = [
 
 
 def seccion_dashboard():
-    st.header("📊 Dashboard · Resumen del mes")
+    st.caption("Resumen del mes")
 
     col_mes, col_anio = st.columns(2)
     hoy = date.today()
@@ -2160,28 +2137,65 @@ def seccion_dashboard():
     st.dataframe(df_medio, width='stretch')
 
 
+# --- Secciones nuevas: Por cobrar y Ajustes -----------------------------
+
+def seccion_por_cobrar():
+    _vista_por_cobrar()
+
+
+def seccion_ajustes():
+    vista = selector_vista(
+        ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza"],
+        key="vista_ajustes",
+    )
+    if vista == "Costos indirectos":
+        _ajustes_costos_indirectos()
+    elif vista == "Capacidad de producción":
+        _ajustes_capacidad()
+    elif vista == "Comisiones":
+        _ajustes_comisiones()
+    elif vista == "Cobranza":
+        st.caption("Cuándo un pedido entregado sin pagar pasa a 'toca recordar' en Por cobrar.")
+        _ajustes_cobranza()
+
+
 # --- Navegación principal ------------------------------------------------
 
-st.sidebar.title("🥖 Panadería")
-auth.mostrar_sesion_activa()
-seccion = st.sidebar.radio(
-    "Módulo",
-    ["Dashboard", "Ingredientes", "Stock", "Recetas", "Flujo de caja", "Costos indirectos", "Pedidos", "Clientes"],
-)
+PAGINAS = {
+    "inicio": st.Page(seccion_dashboard, title="Inicio", icon=":material/space_dashboard:",
+                      url_path="inicio", default=True),
+    "pedidos": st.Page(seccion_pedidos, title="Pedidos", icon=":material/receipt_long:", url_path="pedidos"),
+    "clientes": st.Page(seccion_clientes, title="Clientes", icon=":material/group:", url_path="clientes"),
+    "caja": st.Page(seccion_caja, title="Flujo de caja", icon=":material/account_balance_wallet:",
+                    url_path="caja"),
+    "por_cobrar": st.Page(seccion_por_cobrar, title="Por cobrar", icon=":material/request_quote:",
+                          url_path="por-cobrar"),
+    "recetas": st.Page(seccion_recetas, title="Recetas", icon=":material/menu_book:", url_path="recetas"),
+    "stock": st.Page(seccion_stock, title="Stock", icon=":material/inventory_2:", url_path="stock"),
+    "ingredientes": st.Page(seccion_ingredientes, title="Ingredientes e insumos", icon=":material/grocery:",
+                            url_path="ingredientes"),
+    "ajustes": st.Page(seccion_ajustes, title="Ajustes", icon=":material/settings:", url_path="ajustes"),
+}
 
-if seccion == "Dashboard":
-    seccion_dashboard()
-elif seccion == "Ingredientes":
-    seccion_ingredientes()
-elif seccion == "Stock":
-    seccion_stock()
-elif seccion == "Recetas":
-    seccion_recetas()
-elif seccion == "Flujo de caja":
-    seccion_caja()
-elif seccion == "Costos indirectos":
-    seccion_costos_indirectos()
-elif seccion == "Pedidos":
-    seccion_pedidos()
-elif seccion == "Clientes":
-    seccion_clientes()
+st.logo("assets/logo.svg", size="large")
+pagina = st.navigation({
+    "Día a día": [PAGINAS["inicio"], PAGINAS["pedidos"], PAGINAS["clientes"]],
+    "Dinero": [PAGINAS["caja"], PAGINAS["por_cobrar"]],
+    "Producción": [PAGINAS["recetas"], PAGINAS["stock"], PAGINAS["ingredientes"]],
+    "Configuración": [PAGINAS["ajustes"]],
+})
+auth.mostrar_sesion_activa()
+
+st.title(pagina.title)
+pagina.run()
+
+# Tiempo de esta pantalla: total y cuánto se fue en consultas a la base.
+# Sirve para encontrar qué parte está lenta (también queda en los logs de
+# "Manage app" en Streamlit Cloud).
+_total = time.perf_counter() - _T0
+_m = metricas_consultas()
+st.sidebar.caption(
+    f":material/timer: {_total:.1f} s · {_m['consultas']} consulta(s) a la base ({_m['segundos']:.1f} s)"
+)
+print(f"[tiempos] {pagina.title}: {_total:.2f}s total, {_m['consultas']} consultas, {_m['segundos']:.2f}s en base",
+      flush=True)

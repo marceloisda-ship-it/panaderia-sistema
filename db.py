@@ -14,6 +14,8 @@ una conexión TCP/TLS nueva contra Supabase en cada `conectar()`, que
 sale ~800ms por el handshake — con el pool baja a ~10-20ms).
 """
 
+import threading
+import time
 import uuid
 
 # Subir este número cada vez que inicializar_db() cambie el esquema
@@ -27,6 +29,28 @@ import streamlit as st
 import psycopg2
 import psycopg2.extras
 from psycopg2.pool import ThreadedConnectionPool
+
+
+# Medición por pantalla: cuántas consultas llegan a Supabase y cuánto
+# tardan. Cada sesión de Streamlit corre su script en su propio hilo, así
+# que el contador es por hilo (no se mezclan usuarios). Solo cuenta las
+# consultas reales: lo que sale del caché no pasa por aquí.
+_metricas = threading.local()
+
+
+def reiniciar_metricas() -> None:
+    _metricas.consultas = 0
+    _metricas.segundos = 0.0
+
+
+def _sumar_consulta(segundos: float) -> None:
+    _metricas.consultas = getattr(_metricas, "consultas", 0) + 1
+    _metricas.segundos = getattr(_metricas, "segundos", 0.0) + segundos
+
+
+def metricas_consultas() -> dict:
+    return {"consultas": getattr(_metricas, "consultas", 0),
+            "segundos": getattr(_metricas, "segundos", 0.0)}
 
 
 class _ConexionConExecute:
@@ -53,7 +77,9 @@ class _ConexionConExecute:
 
     def execute(self, query, params=None):
         cursor = self._conn.cursor()
+        inicio = time.perf_counter()
         cursor.execute(query, params or ())
+        _sumar_consulta(time.perf_counter() - inicio)
         return cursor
 
     def cursor(self):

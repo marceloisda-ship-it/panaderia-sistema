@@ -2,7 +2,7 @@
 
 Léelo junto con `docs/manual.md` (bitácora y hoja de ruta). Este archivo solo
 resume dónde quedó la última sesión y lo que no es obvio en el código.
-Última actualización: 2026-11-13.
+Última actualización: 2026-12-11.
 
 ## Cómo es el proyecto
 - App Streamlit en español para una panadería; base en **Supabase**
@@ -12,29 +12,24 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `app.py` es solo interfaz.
 - Responde y escribe en español.
 
-## Dónde quedamos (2026-11-13)
-- Se construyó el **stock** (Etapa 4): `stock.py`, sección Stock en la app,
-  compras por formato (kg→gr, l→ml), bolsa por receta, descuento al pasar
-  un pedido a `en_produccion`, aviso de faltantes. Commit `61b9e0d`,
-  esquema `VERSION_ESQUEMA = 4`.
-- Ya se hizo push y Streamlit desplegó, pero la primera carga falló con
-  `UndefinedTable` (`movimientos_stock`): la migración v4 no corrió porque
-  el proceso siguió con el `db.py` viejo. **Solución: "Reboot app"** en
-  share.streamlit.io. Si el usuario no confirmó que lo resolvió, empezar
-  por ahí (y pedir el log de "Manage app" si persiste).
-- **2026-11-17**: el usuario probó Stock y reportó que no podía ingresar
-  el empaque (ingrediente/insumo mal modelado). Se agregó
-  `ingredientes.categoria` (esquema **v5**), selector Tipo/Categoría en
-  Ingredientes → Agregar y Stock → Configurar, y filtros en recetas.
-  Desplegado en `e1441c1`; la primera carga cayó con `IndexError` por un
-  `%` en el SQL de migración, corregido y subido en `5964eec`. Falta
-  confirmar con el usuario que la app arranca (si no, "Reboot app").
-  Quedan por recibir más puntos de su feedback ("1." era el primero).
-- El usuario va a revisar la funcionalidad y dar retroalimentación. La
-  lista de pruebas (13 puntos) se dio en el chat; resumen: Stock (resumen,
-  compra, conteo/merma, por reponer, movimientos, configurar), bolsa por
-  receta (Recetas → Detalle), y en Pedidos el aviso de faltantes y el
-  descuento/devolución de stock.
+## Dónde quedamos (2026-12-11)
+- **Stock (Etapa 4) validado por el usuario**: la app arranca con el
+  esquema v5, lo usa a diario y funciona bien; cargó inventario inicial y
+  mínimos de casi todos los ingredientes; el aviso de faltantes por pedido
+  funciona. Historia de v4/v5 e incidentes: ver bitácora en docs/manual.md.
+- Respaldo de Supabase hecho el 2026-12-11 (`../respaldos_supabase/2026-12-11_1535`);
+  esta vez la red del PC sí conectó.
+- **Rediseño de interfaz en curso** (pedido del usuario: ordenada, más
+  profesional y más rápida). Entrega 1 hecha: menú por grupos con
+  `st.navigation` (diccionario `PAGINAS` al final de `app.py`), página
+  Ajustes, Por cobrar propia, tema de marca en `.streamlit/config.toml`,
+  medición de tiempos en el sidebar. Pendientes: **(2) Nuevo pedido en
+  una sola pantalla** (cliente + ítems + total + avisos, un botón; quitar
+  la pestaña "Agregar ítems") y **(3) Inventario** = Ingredientes + Stock
+  en 6 pestañas (Resumen, Compra, Conteo/merma, Por reponer, Movimientos,
+  Catálogo). Ambas aprobadas por el usuario. Velocidad: esperar los
+  tiempos reales que muestra el sidebar antes de optimizar.
+- Después: anticipar faltantes de la semana (último ítem de la Etapa 4).
 
 ## Decisiones tomadas (no re-preguntar)
 - **Ingrediente** = solo lo que lleva el pan. **Insumo** = todo lo demás
@@ -54,20 +49,23 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   a recibido/confirmado o se elimina el pedido; **cancelar no devuelve**.
   Se permite stock negativo. El aviso de faltantes no bloquea.
 - La cantidad por ingrediente en recetas es **por unidad (un pan)**.
+- Insumos que no son empaque (papel mantequilla, guantes, limpieza) **no**
+  se descuentan por pan: no son el centro del negocio; se controlan solo
+  con compras, conteo y merma. (Decidido 2026-12-11.)
 
 ## Pendiente
 - Anticipar faltantes según los pedidos confirmados de la semana (docs/manual.md,
   Etapa 4).
-- Cargar inventario inicial y mínimos (lo hace el usuario en la app).
-- Respaldo de Supabase **sin hacer** antes de esta migración: desde la red
-  del PC de desarrollo no conecta a Supabase (timeout puertos 5432/6543).
-  Hay que correr `respaldos_supabase/respaldo_supabase.py` desde otra red.
-- Etapa 3 (3 panificadoras) y siguientes: ver docs/manual.md.
+- Etapa 3 (3 panificadoras): falta que el usuario responda si las
+  máquinas son iguales (3 tandas en paralelo) o distintas.
+- Etapa 6 (Google Calendar) es independiente; Etapa 5 (WhatsApp) bloqueada
+  en Meta. Ver docs/manual.md.
 
 ## Trampas conocidas
 - Cambios de esquema: subir `VERSION_ESQUEMA` en `db.py` **y** reiniciar
   la app en Streamlit Cloud ("Reboot app"); recargar código no basta.
-- Respaldar antes de migrar y ensayar el SQL en `BEGIN … ROLLBACK`.
+- Respaldar antes de migrar (`py respaldo_supabase.py <secrets.toml> .`
+  desde `../respaldos_supabase/`; si no conecta, probar otra red) y ensayar el SQL en `BEGIN … ROLLBACK`.
 - En el PC de desarrollo la app **no corre localmente** (Control de
   aplicaciones de Windows bloquea DLL de psycopg2/pandas). Se verifica con
   `py -m py_compile`, pruebas con módulos simulados y SQLite en memoria, y

@@ -7,7 +7,7 @@ __pycache__/
 *.pyc
 
 # Streamlit
-.streamlit/
+.streamlit/secrets.toml
 
 # Logs
 *.log
