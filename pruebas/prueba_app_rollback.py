@@ -87,15 +87,14 @@ def ir(at, titulo):
 try:
     at = AppTest.from_file(os.path.join(PROY, "app.py"), default_timeout=180)
     at.session_state["usuario"] = {"email": "prueba@x", "id": "1"}
-    for t in ["Inicio", "Pedidos", "Clientes", "Flujo de caja", "Por cobrar", "Recetas", "Stock",
-              "Ingredientes e insumos", "Ajustes"]:
+    for t in ["Inicio", "Pedidos", "Clientes", "Flujo de caja", "Por cobrar", "Recetas", "Inventario",
+              "Ajustes"]:
         ir(at, t)
     VISTAS = {
         "Pedidos": ("vista_pedidos", ["Planificación", "Agenda", "Nuevo pedido", "Línea de producción"]),
         "Flujo de caja": ("vista_caja", ["Registrar ingreso", "Registrar gasto", "Movimientos", "Reporte por período"]),
         "Recetas": ("vista_recetas", ["Reporte de rentabilidad", "Crear receta", "Editar ingredientes", "Detalle de receta"]),
-        "Stock": ("vista_stock", ["Resumen", "Registrar compra", "Contar / ajustar", "Por reponer", "Movimientos", "Configurar"]),
-        "Ingredientes e insumos": ("vista_ingredientes", ["Listado", "Agregar", "Actualizar precio", "Historial de precio", "Eliminar"]),
+        "Inventario": ("vista_inventario", ["Resumen", "Registrar compra", "Contar / merma", "Por reponer", "Movimientos", "Catálogo"]),
         "Clientes": ("vista_clientes", ["Listado", "Agregar", "Ficha / Historial", "Reportes"]),
         "Ajustes": ("vista_ajustes", ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza"]),
     }
@@ -133,5 +132,28 @@ try:
     print("métricas tras limpiar:", [(m.label, m.value) for m in at.metric][:2])
     ult = Cur().execute("SELECT p.id, p.estado, count(pi.*) AS n FROM pedidos p JOIN pedido_items pi ON pi.pedido_id=p.id GROUP BY p.id ORDER BY p.id DESC LIMIT 1").fetchone()
     print("último pedido en la transacción:", ult)
+
+    # Inventario → Catálogo: guardar la ficha (nombre, proveedor, precio, mínimo)
+    DESTINO["titulo"] = "Inventario"; at.session_state["vista_inventario"] = "Catálogo"; at.run()
+    ing = Cur().execute("SELECT * FROM ingredientes WHERE tipo = 'ingrediente' ORDER BY id LIMIT 1").fetchone()
+    etiqueta = [o for o in at.selectbox(key="inv_sel_ficha").options if o.startswith(ing["nombre"] + " (#")][0]
+    at.selectbox(key="inv_sel_ficha").set_value(etiqueta).run()
+    ti = [x for x in at.text_input if x.label == "Nombre"][0]; ti.set_value(ing["nombre"] + " PRUEBA")
+    [x for x in at.number_input if x.label.startswith("Precio actual")][0].set_value(float(ing["precio_actual"]) + 1)
+    [x for x in at.number_input if x.label.startswith("Stock mínimo")][0].set_value(123.0)
+    [b for b in at.button if b.label == "Guardar cambios"][0].click().run()
+    print("guardar ficha:", errores(at) or "OK")
+    nuevo = Cur().execute("SELECT nombre, precio_actual, stock_minimo FROM ingredientes WHERE id = %s", (ing["id"],)).fetchone()
+    hist = Cur().execute("SELECT count(*) AS n FROM historial_precios_ingredientes WHERE ingrediente_id = %s AND abs(precio - %s) < 0.0001",
+                         (ing["id"], float(ing["precio_actual"]) + 1)).fetchone()
+    print("ficha en base:", nuevo, "| historial con precio nuevo:", hist["n"])
+    assert nuevo["nombre"].endswith("PRUEBA") and nuevo["stock_minimo"] == 123.0 and hist["n"] >= 1
+    # Guardar de nuevo sin tocar el precio no debe sumar historial
+    antes = Cur().execute("SELECT count(*) AS n FROM historial_precios_ingredientes WHERE ingrediente_id = %s", (ing["id"],)).fetchone()["n"]
+    [b for b in at.button if b.label == "Guardar cambios"][0].click().run()
+    despues = Cur().execute("SELECT count(*) AS n FROM historial_precios_ingredientes WHERE ingrediente_id = %s", (ing["id"],)).fetchone()["n"]
+    print("guardar sin cambiar precio, historial:", antes, "->", despues)
+    assert antes == despues
+    print("OK: todas las pruebas pasaron")
 finally:
     raw.rollback(); raw.close(); print("ROLLBACK")

@@ -24,10 +24,10 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `st.navigation` (diccionario `PAGINAS` al final de `app.py`), página
   Ajustes, Por cobrar propia, tema de marca en `.streamlit/config.toml`,
   medición de tiempos en el sidebar. Entrega 2 hecha (Nuevo pedido en
-  una sola pantalla + "Cambiar productos" en el detalle). Pendiente
-  **(3) Inventario** = Ingredientes + Stock
-  en 6 pestañas (Resumen, Compra, Conteo/merma, Por reponer, Movimientos,
-  Catálogo). Ambas aprobadas por el usuario. Velocidad: esperar los
+  una sola pantalla + "Cambiar productos" en el detalle; el usuario la
+  probó sin observaciones). Entrega 3 hecha: página **Inventario**
+  (Ingredientes + Stock, 6 pestañas). Rediseño completo; falta que el
+  usuario pruebe Inventario. Velocidad: esperar los
   tiempos reales que muestra el sidebar antes de optimizar.
 - Después: anticipar faltantes de la semana (último ítem de la Etapa 4).
 

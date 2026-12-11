@@ -216,12 +216,19 @@ def _registrar_simple(ingrediente_id: int, tipo: str, cantidad: float, nota: str
         conn.close()
 
 
-def configurar_item(ingrediente_id: int, tipo: str, stock_minimo: float,
-                    categoria: str | None = None) -> None:
-    """Define si es ingrediente o insumo (con su categoría: empaque, papel,
-    protección, limpieza u otro) y su stock mínimo (en unidad base)."""
+def actualizar_ficha(ingrediente_id: int, nombre: str, tipo: str, categoria: str | None,
+                     stock_minimo: float, proveedor: str | None, precio_actual: float) -> None:
+    """Guarda la ficha completa de un ítem del inventario en una sola
+    transacción: nombre, tipo (ingrediente o insumo, con su categoría),
+    stock mínimo (unidad base), proveedor y precio actual. Si el precio
+    cambió, queda registrado en el historial de precios."""
+    nombre = (nombre or "").strip()
+    if not nombre:
+        raise ValueError("El nombre no puede estar vacío")
     if stock_minimo < 0:
         raise ValueError("El stock mínimo no puede ser negativo")
+    if precio_actual < 0:
+        raise ValueError("El precio no puede ser negativo")
     categoria = ingredientes.normalizar_categoria(tipo, categoria)
     conn = conectar()
     try:
@@ -241,9 +248,30 @@ def configurar_item(ingrediente_id: int, tipo: str, stock_minimo: float,
                     "antes de quitarle la categoría 'empaque'."
                 )
         cursor.execute(
-            "UPDATE ingredientes SET tipo = %s, categoria = %s, stock_minimo = %s WHERE id = %s",
-            (tipo, categoria, stock_minimo, ingrediente_id),
+            "SELECT id FROM ingredientes WHERE lower(nombre) = lower(%s) AND id <> %s",
+            (nombre, ingrediente_id),
         )
+        if cursor.fetchone() is not None:
+            raise ValueError(f"Ya existe otro ítem llamado '{nombre}'")
+        cursor.execute(
+            """UPDATE ingredientes SET nombre = %s, tipo = %s, categoria = %s,
+                      stock_minimo = %s, proveedor = %s WHERE id = %s""",
+            (nombre, tipo, categoria, stock_minimo, proveedor or None, ingrediente_id),
+        )
+        # El precio se guarda como REAL (precisión simple) y la pantalla lo
+        # muestra con 4 decimales: diferencias menores no son un cambio real
+        # y no deben ensuciar el historial.
+        if abs(float(precio_actual) - float(ing["precio_actual"])) > 5e-5:
+            fecha = _ahora()
+            cursor.execute(
+                "UPDATE ingredientes SET precio_actual = %s, fecha_actualizacion = %s WHERE id = %s",
+                (precio_actual, fecha, ingrediente_id),
+            )
+            cursor.execute(
+                """INSERT INTO historial_precios_ingredientes (ingrediente_id, precio, fecha)
+                   VALUES (%s, %s, %s)""",
+                (ingrediente_id, precio_actual, fecha),
+            )
         conn.commit()
     except Exception:
         conn.rollback()

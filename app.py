@@ -188,140 +188,7 @@ def selector_tipo_categoria(key: str, tipo_actual: str = "ingrediente", categori
     return tipo, categoria
 
 
-def seccion_ingredientes():
-    vista = selector_vista(
-        ["Listado", "Agregar", "Actualizar precio", "Historial de precio", "Eliminar"],
-        key="vista_ingredientes",
-    )
-
-    if vista == "Listado":
-        ings = mod_ing.listar_ingredientes()
-        if not ings:
-            st.info("No hay ingredientes cargados todavía.")
-        else:
-            col_t, col_b = st.columns([1, 2])
-            filtro_tipo = col_t.selectbox("Mostrar", ["Todos", "Ingredientes", "Insumos"], key="filtro_tipo_ing")
-            busqueda = col_b.text_input("Buscar por nombre", key="buscar_ingrediente")
-            if filtro_tipo != "Todos":
-                tipo_f = "ingrediente" if filtro_tipo == "Ingredientes" else "insumo"
-                ings = [i for i in ings if i["tipo"] == tipo_f]
-            if busqueda.strip():
-                ings = [i for i in ings if busqueda.strip().lower() in i["nombre"].lower()]
-            if not ings:
-                st.info("Ningún ítem coincide con los filtros.")
-            else:
-                df = pd.DataFrame([{**i, "tipo": mod_ing.etiqueta_tipo(i)} for i in ings])[
-                    ["id", "nombre", "tipo", "unidad_base", "precio_actual", "proveedor", "fecha_actualizacion"]
-                ]
-                st.dataframe(df, width='stretch', hide_index=True)
-
-    elif vista == "Agregar":
-        tipo, categoria = selector_tipo_categoria("agregar_ing")
-        es_empaque = categoria == "empaque"
-        if es_empaque:
-            st.caption("Un empaque va en 'unidad' (1 por pan vendido). Cada modelo —papel, plástica, otra— es un ítem aparte.")
-        with st.form("form_agregar_ingrediente", clear_on_submit=True):
-            nombre = st.text_input(
-                "Nombre", placeholder="Ej. Harina 000" if tipo == "ingrediente" else "Ej. Bolsa de papel kraft",
-            )
-            unidades = ["gr", "ml", "unidad"]
-            unidad = st.selectbox("Unidad base", unidades, index=2 if es_empaque else 0)
-            precio = st.number_input("Precio actual (por unidad base)", min_value=0.0, step=1.0)
-            proveedor = st.text_input("Proveedor (opcional)")
-            minimo = st.number_input(
-                "Stock mínimo (en la unidad base; 0 = sin aviso)", min_value=0.0, step=1.0
-            )
-            enviado = st.form_submit_button("Guardar")
-        if enviado:
-            try:
-                ing_id = mod_ing.agregar_ingrediente(
-                    nombre, unidad, precio, proveedor or None, tipo=tipo, stock_minimo=minimo,
-                    categoria=categoria,
-                )
-                st.success(f"{'Ingrediente' if tipo == 'ingrediente' else 'Insumo'} creado con id {ing_id}")
-            except Exception as e:
-                mostrar_error(e)
-
-    elif vista == "Actualizar precio":
-        ing_id, ing = selector_ingrediente("Ingrediente a actualizar", "sel_precio")
-        if ing_id is not None:
-            st.caption(f"Precio actual: ${ing['precio_actual']:.2f} / {ing['unidad_base']}")
-            with st.form("form_actualizar_precio"):
-                nuevo_precio = st.number_input("Nuevo precio", min_value=0.0, step=1.0)
-                enviado = st.form_submit_button("Actualizar precio")
-            if enviado:
-                try:
-                    mod_ing.actualizar_precio(ing_id, nuevo_precio)
-                    st.success("Precio actualizado (queda registrado en el historial).")
-                    st.rerun()
-                except Exception as e:
-                    mostrar_error(e)
-
-            st.divider()
-            st.caption(f"Proveedor actual: {ing['proveedor'] or '—'}")
-            with st.form("form_actualizar_proveedor"):
-                nuevo_proveedor = st.text_input("Proveedor", value=ing["proveedor"] or "")
-                enviado_prov = st.form_submit_button("Actualizar proveedor")
-            if enviado_prov:
-                try:
-                    mod_ing.actualizar_proveedor(ing_id, nuevo_proveedor or None)
-                    st.success("Proveedor actualizado.")
-                    st.rerun()
-                except Exception as e:
-                    mostrar_error(e)
-
-    elif vista == "Historial de precio":
-        ing_id, _ = selector_ingrediente("Ingrediente", "sel_historial")
-        if ing_id is not None:
-            historial = mod_ing.historial_de_precio(ing_id)
-            if not historial:
-                st.info("Sin historial todavía.")
-            else:
-                df = pd.DataFrame(historial)
-                st.line_chart(df.set_index("fecha")["precio"])
-                st.dataframe(df, width='stretch', hide_index=True)
-
-                st.subheader("Eliminar un registro (ej. un precio cargado por error)")
-                opciones_borrar = {f"#{h['id']} · {h['fecha']} · ${h['precio']:.2f}": h["id"] for h in historial}
-                col_sel, col_btn = st.columns([3, 1])
-                registro_a_borrar = col_sel.selectbox(
-                    "Registro a eliminar", list(opciones_borrar.keys()), key="sel_borrar_historial"
-                )
-                if col_btn.button("Eliminar registro", type="secondary"):
-                    try:
-                        mod_ing.eliminar_registro_historial(opciones_borrar[registro_a_borrar])
-                        st.success("Registro eliminado del historial.")
-                        st.rerun()
-                    except Exception as e:
-                        mostrar_error(e)
-
-    elif vista == "Eliminar":
-        ing_id, ing = selector_ingrediente("Ingrediente a eliminar", "sel_eliminar_ing")
-        if ing_id is not None:
-            st.caption(
-                f"{ing['nombre']} · {ing['unidad_base']} · ${ing['precio_actual']:.2f} · "
-                f"proveedor: {ing['proveedor'] or '—'}"
-            )
-            recetas_usan = mod_ing.recetas_que_usan_ingrediente(ing_id)
-            if recetas_usan:
-                nombres = ", ".join(r["nombre"] for r in recetas_usan)
-                st.warning(
-                    f"No se puede eliminar: está en uso en {len(recetas_usan)} receta(s): {nombres}. "
-                    "Quítalo de esas recetas (pestaña Recetas → Agregar ingrediente) si de verdad quieres borrarlo."
-                )
-            else:
-                st.info("Este ingrediente no está siendo usado en ninguna receta, se puede eliminar.")
-                confirmar = st.checkbox(f"Confirmo que quiero eliminar '{ing['nombre']}' definitivamente")
-                if st.button("Eliminar ingrediente", type="secondary", disabled=not confirmar):
-                    try:
-                        mod_ing.eliminar_ingrediente(ing_id)
-                        st.success(f"Ingrediente '{ing['nombre']}' eliminado.")
-                        st.rerun()
-                    except Exception as e:
-                        mostrar_error(e)
-
-
-# --- Sección: Stock ---------------------------------------------------------
+# --- Sección: Inventario (ingredientes, insumos y stock) -------------------
 
 def _fmt_cantidad(valor: float, unidad: str) -> str:
     """Cantidad con separador de miles '.' y decimales ',' (formato chileno)."""
@@ -330,188 +197,293 @@ def _fmt_cantidad(valor: float, unidad: str) -> str:
     return f"{texto} {unidad}"
 
 
-def seccion_stock():
-    vista = selector_vista(
-        ["Resumen", "Registrar compra", "Contar / ajustar", "Por reponer", "Movimientos", "Configurar"],
-        key="vista_stock",
+def _inv_resumen():
+    items = mod_stock.listar_stock()
+    if not items:
+        st.info("No hay ingredientes ni insumos cargados todavía. Créalos en la pestaña Catálogo.")
+        return
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Sin stock", sum(1 for i in items if i["estado"] == "sin_stock"))
+    c2.metric("Queda poco", sum(1 for i in items if i["estado"] == "queda_poco"))
+    c3.metric("Valor del stock", _fmt_pesos(sum(i["valor_stock"] for i in items)))
+
+    col_t, col_e, col_b = st.columns([1, 1, 2])
+    tipo = col_t.selectbox("Tipo", ["Todos", "Ingredientes", "Insumos"], key="stock_filtro_tipo")
+    estado = col_e.selectbox(
+        "Estado", ["Todos"] + [mod_stock.ETIQUETAS_ESTADO_STOCK[e] for e in mod_stock.ESTADOS_STOCK],
+        key="stock_filtro_estado",
     )
+    busqueda = col_b.text_input("Buscar por nombre", key="stock_buscar")
+    if tipo != "Todos":
+        tipo_f = "ingrediente" if tipo == "Ingredientes" else "insumo"
+        items = [i for i in items if i["tipo"] == tipo_f]
+    if estado != "Todos":
+        items = [i for i in items if mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]] == estado]
+    if busqueda.strip():
+        items = [i for i in items if busqueda.strip().lower() in i["nombre"].lower()]
+    if not items:
+        st.info("Ningún ítem coincide con los filtros.")
+        return
+    st.dataframe(pd.DataFrame([
+        {
+            "Estado": mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]],
+            "Ítem": i["nombre"],
+            "Tipo": mod_ing.etiqueta_tipo(i),
+            "Stock": _fmt_cantidad(i["stock_actual"], i["unidad_base"]),
+            "Mínimo": _fmt_cantidad(i["stock_minimo"], i["unidad_base"]),
+            "Precio": f"${i['precio_actual']:,.2f} / {i['unidad_base']}".replace(",", "X").replace(".", ",").replace("X", "."),
+            "Valor": _fmt_pesos(i["valor_stock"]),
+            "Proveedor": i["proveedor"] or "—",
+        }
+        for i in items
+    ]), width='stretch', hide_index=True)
 
-    if vista == "Resumen":
-        items = mod_stock.listar_stock()
-        if not items:
-            st.info("No hay ingredientes ni insumos cargados todavía.")
-            return
-        col_t, col_e, col_b = st.columns([1, 1, 2])
-        tipo = col_t.selectbox("Tipo", ["Todos", "Ingredientes", "Insumos"], key="stock_filtro_tipo")
-        estado = col_e.selectbox(
-            "Estado", ["Todos"] + [mod_stock.ETIQUETAS_ESTADO_STOCK[e] for e in mod_stock.ESTADOS_STOCK],
-            key="stock_filtro_estado",
-        )
-        busqueda = col_b.text_input("Buscar por nombre", key="stock_buscar")
-        if tipo != "Todos":
-            tipo_f = "ingrediente" if tipo == "Ingredientes" else "insumo"
-            items = [i for i in items if i["tipo"] == tipo_f]
-        if estado != "Todos":
-            items = [i for i in items if mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]] == estado]
-        if busqueda.strip():
-            items = [i for i in items if busqueda.strip().lower() in i["nombre"].lower()]
 
-        todos = mod_stock.listar_stock()
+def _inv_compra():
+    ing_id, ing = selector_ingrediente("Ítem comprado", "stock_sel_compra")
+    if ing_id is None:
+        return
+    base = ing["unidad_base"]
+    st.caption(
+        f"Se ingresa en el formato en que lo compraste; el sistema lo pasa a {base} y deja "
+        f"este precio como el actual. Precio actual: ${ing['precio_actual']:.4f} / {base}"
+    )
+    with st.form("form_registrar_compra", clear_on_submit=True):
         c1, c2, c3 = st.columns(3)
-        c1.metric("Sin stock", sum(1 for i in todos if i["estado"] == "sin_stock"))
-        c2.metric("Queda poco", sum(1 for i in todos if i["estado"] == "queda_poco"))
-        c3.metric("Valor del stock", f"${sum(i['valor_stock'] for i in todos):,.0f}".replace(",", "."))
-
-        if not items:
-            st.info("Ningún ítem coincide con los filtros.")
-        else:
-            df = pd.DataFrame([
-                {
-                    "Estado": mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]],
-                    "Ítem": i["nombre"],
-                    "Tipo": mod_ing.etiqueta_tipo(i),
-                    "Stock": _fmt_cantidad(i["stock_actual"], i["unidad_base"]),
-                    "Mínimo": _fmt_cantidad(i["stock_minimo"], i["unidad_base"]),
-                    "Proveedor": i["proveedor"] or "—",
-                }
-                for i in items
-            ])
-            st.dataframe(df, width='stretch', hide_index=True)
-
-    elif vista == "Registrar compra":
-        ing_id, ing = selector_ingrediente("Ítem comprado", "stock_sel_compra")
-        if ing_id is not None:
-            base = ing["unidad_base"]
-            st.caption(
-                f"Se ingresa en el formato en que lo compraste; el sistema lo pasa a {base}. "
-                f"Precio actual: ${ing['precio_actual']:.4f} / {base}"
+        cantidad = c1.number_input("Cuántos compraste", min_value=1.0, value=1.0, step=1.0)
+        tamano = c2.number_input("Tamaño de cada uno", min_value=0.0, step=1.0,
+                                 help="Ej. 500 (botella de 500 ml), 25 (saco de 25 kg), 100 (pack de 100 bolsas)")
+        unidad_fmt = c3.selectbox("Unidad del tamaño", list(mod_stock.UNIDADES_FORMATO[base]))
+        precio = st.number_input("Precio de cada uno", min_value=0.0, step=100.0)
+        proveedor = st.text_input("Proveedor (opcional)", value=ing["proveedor"] or "")
+        nota = st.text_input("Nota (opcional)")
+        enviado = st.form_submit_button("Registrar compra", type="primary")
+    if enviado:
+        try:
+            r = mod_stock.registrar_compra(
+                ing_id, cantidad, tamano, unidad_fmt, precio, proveedor or None, nota or None
             )
-            with st.form("form_registrar_compra", clear_on_submit=True):
-                c1, c2, c3 = st.columns(3)
-                cantidad = c1.number_input("Cuántos compraste", min_value=1.0, value=1.0, step=1.0)
-                tamano = c2.number_input("Tamaño de cada uno", min_value=0.0, step=1.0,
-                                         help="Ej. 500 (botella de 500 ml), 25 (saco de 25 kg), 100 (pack de 100 bolsas)")
-                unidad_fmt = c3.selectbox("Unidad del tamaño", list(mod_stock.UNIDADES_FORMATO[base]))
-                precio = st.number_input("Precio de cada uno", min_value=0.0, step=100.0)
-                proveedor = st.text_input("Proveedor (opcional)", value=ing["proveedor"] or "")
-                nota = st.text_input("Nota (opcional)")
-                enviado = st.form_submit_button("Registrar compra")
-            if enviado:
-                try:
-                    r = mod_stock.registrar_compra(
-                        ing_id, cantidad, tamano, unidad_fmt, precio, proveedor or None, nota or None
-                    )
-                    st.success(
-                        f"Compra registrada: +{_fmt_cantidad(r['cantidad_base'], base)} · "
-                        f"${r['precio_por_unidad_base']:.4f} / {base} · "
-                        f"stock ahora {_fmt_cantidad(r['stock_actual'], base)}"
-                    )
-                except Exception as e:
-                    mostrar_error(e)
+            st.success(
+                f"Compra registrada: +{_fmt_cantidad(r['cantidad_base'], base)} · "
+                f"${r['precio_por_unidad_base']:.4f} / {base} · "
+                f"stock ahora {_fmt_cantidad(r['stock_actual'], base)}"
+            )
+        except Exception as e:
+            mostrar_error(e)
 
-    elif vista == "Contar / ajustar":
-        ing_id, ing = selector_ingrediente("Ítem", "stock_sel_ajuste")
-        if ing_id is not None:
-            base = ing["unidad_base"]
-            actual = next(i["stock_actual"] for i in mod_stock.listar_stock() if i["id"] == ing_id)
-            st.caption(f"Stock en el sistema: {_fmt_cantidad(actual, base)}")
 
-            st.subheader("Conteo físico")
-            st.caption("Escribe lo que realmente hay: el sistema registra la diferencia. También sirve para cargar el stock inicial.")
-            with st.form("form_conteo", clear_on_submit=True):
-                real = st.number_input(f"Cantidad real ({base})", min_value=0.0, step=1.0)
-                nota = st.text_input("Nota (opcional)", key="nota_conteo")
-                enviado = st.form_submit_button("Aplicar conteo")
-            if enviado:
-                try:
-                    dif = mod_stock.registrar_conteo(ing_id, real, nota or None)
-                    st.success("El conteo coincide con el sistema." if dif == 0
-                               else f"Ajuste registrado: {dif:+,.2f} {base}")
-                except Exception as e:
-                    mostrar_error(e)
+def _inv_conteo():
+    ing_id, ing = selector_ingrediente("Ítem", "stock_sel_ajuste")
+    if ing_id is None:
+        return
+    base = ing["unidad_base"]
+    actual = next(i["stock_actual"] for i in mod_stock.listar_stock() if i["id"] == ing_id)
+    st.caption(f"Stock en el sistema: {_fmt_cantidad(actual, base)}")
 
-            st.divider()
-            st.subheader("Merma")
-            with st.form("form_merma", clear_on_submit=True):
-                perdida = st.number_input(f"Cantidad perdida ({base})", min_value=0.0, step=1.0)
-                nota_m = st.text_input("Motivo (opcional)", key="nota_merma")
-                enviado_m = st.form_submit_button("Registrar merma")
-            if enviado_m:
-                try:
-                    mod_stock.registrar_merma(ing_id, perdida, nota_m or None)
-                    st.success("Merma registrada.")
-                except Exception as e:
-                    mostrar_error(e)
+    col_conteo, col_merma = st.columns(2)
+    with col_conteo.container(border=True):
+        st.markdown("**Conteo físico**")
+        st.caption("Escribe lo que realmente hay: el sistema registra la diferencia. "
+                   "También sirve para cargar el stock inicial.")
+        with st.form("form_conteo", clear_on_submit=True, border=False):
+            real = st.number_input(f"Cantidad real ({base})", min_value=0.0, step=1.0)
+            nota = st.text_input("Nota (opcional)", key="nota_conteo")
+            enviado = st.form_submit_button("Aplicar conteo")
+        if enviado:
+            try:
+                dif = mod_stock.registrar_conteo(ing_id, real, nota or None)
+                st.success("El conteo coincide con el sistema." if dif == 0
+                           else f"Ajuste registrado: {dif:+,.2f} {base}")
+            except Exception as e:
+                mostrar_error(e)
+    with col_merma.container(border=True):
+        st.markdown("**Merma**")
+        st.caption("Lo que se perdió o se botó (vencido, quemado, roto).")
+        with st.form("form_merma", clear_on_submit=True, border=False):
+            perdida = st.number_input(f"Cantidad perdida ({base})", min_value=0.0, step=1.0)
+            nota_m = st.text_input("Motivo (opcional)", key="nota_merma")
+            enviado_m = st.form_submit_button("Registrar merma")
+        if enviado_m:
+            try:
+                mod_stock.registrar_merma(ing_id, perdida, nota_m or None)
+                st.success("Merma registrada.")
+            except Exception as e:
+                mostrar_error(e)
 
-    elif vista == "Por reponer":
-        pendientes = mod_stock.listar_por_reponer()
-        if not pendientes:
-            st.success("Nada por reponer: todo lo que tiene mínimo definido está sobre ese mínimo.")
-            return
-        st.caption(
-            "Cantidad = lo que falta para volver al mínimo; costo según el último precio. "
-            "Solo aparecen ítems con mínimo definido (pestaña Configurar)."
+
+def _inv_por_reponer():
+    pendientes = mod_stock.listar_por_reponer()
+    if not pendientes:
+        st.success("Nada por reponer: todo lo que tiene mínimo definido está sobre ese mínimo.")
+        return
+    st.caption(
+        "Cantidad = lo que falta para volver al mínimo; costo según el último precio. "
+        "Solo aparecen ítems con mínimo definido (pestaña Catálogo)."
+    )
+    grupos: dict[str, list[dict]] = {}
+    for p in pendientes:
+        grupos.setdefault(p["proveedor"] or "Sin proveedor", []).append(p)
+    total = 0.0
+    for proveedor in sorted(grupos):
+        items = grupos[proveedor]
+        subtotal = sum(i["costo_estimado"] for i in items)
+        total += subtotal
+        st.subheader(f"{proveedor} · {_fmt_pesos(subtotal)}")
+        st.dataframe(pd.DataFrame([
+            {
+                "Estado": mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]],
+                "Ítem": i["nombre"],
+                "Stock": _fmt_cantidad(i["stock_actual"], i["unidad_base"]),
+                "Falta": _fmt_cantidad(i["faltante"], i["unidad_base"]),
+                "Costo estimado": _fmt_pesos(i["costo_estimado"]),
+            }
+            for i in items
+        ]), width='stretch', hide_index=True)
+    st.metric("Costo estimado total", _fmt_pesos(total))
+
+
+def _inv_movimientos():
+    ing_id, ing = selector_ingrediente("Ítem", "stock_sel_mov")
+    if ing_id is None:
+        return
+    st.markdown("**Movimientos de stock**")
+    movs = mod_stock.listar_movimientos(ing_id)
+    if not movs:
+        st.info("Sin movimientos todavía.")
+    else:
+        st.dataframe(pd.DataFrame([
+            {
+                "Fecha": m["fecha"],
+                "Tipo": m["tipo"],
+                "Cantidad": _fmt_cantidad(m["cantidad"], ing["unidad_base"]),
+                "Formato": m["formato"] or "",
+                "Pagado": _fmt_pesos(m["precio_total"]) if m["precio_total"] is not None else "",
+                "Nota": m["nota"] or "",
+            }
+            for m in movs
+        ]), width='stretch', hide_index=True)
+
+    st.markdown("**Historial de precio**")
+    historial = mod_ing.historial_de_precio(ing_id)
+    if not historial:
+        st.info("Sin historial de precio todavía.")
+        return
+    df = pd.DataFrame(historial)
+    st.line_chart(df.set_index("fecha")["precio"])
+    with st.expander("Ver registros / eliminar uno cargado por error"):
+        st.dataframe(df, width='stretch', hide_index=True)
+        opciones_borrar = {f"#{h['id']} · {h['fecha']} · ${h['precio']:.2f}": h["id"] for h in historial}
+        col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
+        registro_a_borrar = col_sel.selectbox(
+            "Registro a eliminar", list(opciones_borrar.keys()), key="sel_borrar_historial"
         )
-        grupos: dict[str, list[dict]] = {}
-        for p in pendientes:
-            grupos.setdefault(p["proveedor"] or "Sin proveedor", []).append(p)
-        total = 0.0
-        for proveedor in sorted(grupos):
-            items = grupos[proveedor]
-            subtotal = sum(i["costo_estimado"] for i in items)
-            total += subtotal
-            st.subheader(f"{proveedor} · ${subtotal:,.0f}".replace(",", "."))
-            st.dataframe(pd.DataFrame([
-                {
-                    "Estado": mod_stock.ETIQUETAS_ESTADO_STOCK[i["estado"]],
-                    "Ítem": i["nombre"],
-                    "Stock": _fmt_cantidad(i["stock_actual"], i["unidad_base"]),
-                    "Falta": _fmt_cantidad(i["faltante"], i["unidad_base"]),
-                    "Costo estimado": f"${i['costo_estimado']:,.0f}".replace(",", "."),
-                }
-                for i in items
-            ]), width='stretch', hide_index=True)
-        st.metric("Costo estimado total", f"${total:,.0f}".replace(",", "."))
+        if col_btn.button("Eliminar registro", type="secondary"):
+            try:
+                mod_ing.eliminar_registro_historial(opciones_borrar[registro_a_borrar])
+                st.toast("Registro eliminado del historial.")
+                st.rerun()
+            except Exception as e:
+                mostrar_error(e)
 
-    elif vista == "Movimientos":
-        ing_id, ing = selector_ingrediente("Ítem", "stock_sel_mov")
-        if ing_id is not None:
-            movs = mod_stock.listar_movimientos(ing_id)
-            if not movs:
-                st.info("Sin movimientos todavía.")
-            else:
-                st.dataframe(pd.DataFrame([
-                    {
-                        "Fecha": m["fecha"],
-                        "Tipo": m["tipo"],
-                        "Cantidad": _fmt_cantidad(m["cantidad"], ing["unidad_base"]),
-                        "Formato": m["formato"] or "",
-                        "Pagado": f"${m['precio_total']:,.0f}".replace(",", ".") if m["precio_total"] is not None else "",
-                        "Nota": m["nota"] or "",
-                    }
-                    for m in movs
-                ]), width='stretch', hide_index=True)
 
-    elif vista == "Configurar":
-        ing_id, ing = selector_ingrediente("Ítem", "stock_sel_config")
-        if ing_id is not None:
-            st.caption(f"Actual: {mod_ing.etiqueta_tipo(ing)}")
-            tipo, categoria = selector_tipo_categoria(
-                f"config_stock_{ing_id}", ing["tipo"], ing.get("categoria")
+@st.dialog("Nuevo ítem del inventario")
+def _dialogo_nuevo_item():
+    tipo, categoria = selector_tipo_categoria("agregar_ing")
+    es_empaque = categoria == "empaque"
+    if es_empaque:
+        st.caption("Un empaque va en 'unidad' (1 por pan vendido). Cada modelo —papel, plástica, otra— es un ítem aparte.")
+    with st.form("form_agregar_ingrediente", border=False):
+        nombre = st.text_input(
+            "Nombre", placeholder="Ej. Harina 000" if tipo == "ingrediente" else "Ej. Bolsa de papel kraft",
+        )
+        c1, c2 = st.columns(2)
+        unidad = c1.selectbox("Unidad base", list(mod_ing.UNIDADES_VALIDAS), index=2 if es_empaque else 0)
+        precio = c2.number_input("Precio (por unidad base)", min_value=0.0, step=1.0)
+        c3, c4 = st.columns(2)
+        proveedor = c3.text_input("Proveedor (opcional)")
+        minimo = c4.number_input("Stock mínimo (0 = sin aviso)", min_value=0.0, step=1.0)
+        enviado = st.form_submit_button("Crear ítem", type="primary")
+    if enviado:
+        try:
+            mod_ing.agregar_ingrediente(
+                nombre, unidad, precio, proveedor or None, tipo=tipo, stock_minimo=minimo,
+                categoria=categoria,
             )
-            with st.form(f"form_config_stock_{ing_id}"):
-                minimo = st.number_input(
-                    f"Stock mínimo ({ing['unidad_base']}; 0 = sin aviso)",
-                    min_value=0.0, step=1.0, value=float(ing["stock_minimo"]),
-                )
-                enviado = st.form_submit_button("Guardar")
-            if enviado:
+            st.toast(f"'{nombre.strip()}' creado. Carga su stock inicial en Contar / merma.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
+
+
+def _inv_catalogo():
+    col_sel, col_nuevo = st.columns([4, 1], vertical_alignment="bottom")
+    with col_sel:
+        ing_id, ing = selector_ingrediente("Ítem", "inv_sel_ficha")
+    if col_nuevo.button("Nuevo ítem", icon=":material/add:", width="stretch"):
+        _dialogo_nuevo_item()
+    if ing_id is None:
+        return
+
+    with st.container(border=True):
+        st.markdown(f"**Ficha de {ing['nombre']}**")
+        st.caption(f"Unidad base: {ing['unidad_base']} (no se puede cambiar: el stock y las recetas están en esa unidad).")
+        tipo, categoria = selector_tipo_categoria(f"ficha_{ing_id}", ing["tipo"], ing.get("categoria"))
+        with st.form(f"form_ficha_{ing_id}", border=False):
+            c1, c2 = st.columns(2)
+            nombre = c1.text_input("Nombre", value=ing["nombre"])
+            proveedor = c2.text_input("Proveedor", value=ing["proveedor"] or "")
+            c3, c4 = st.columns(2)
+            precio = c3.number_input(
+                f"Precio actual ($ por {ing['unidad_base']})", min_value=0.0, step=1.0, format="%.4f",
+                value=float(ing["precio_actual"]),
+                help="Normalmente se actualiza solo al registrar una compra. Si lo cambias aquí, queda en el historial.",
+            )
+            minimo = c4.number_input(
+                f"Stock mínimo ({ing['unidad_base']}; 0 = sin aviso)",
+                min_value=0.0, step=1.0, value=float(ing["stock_minimo"]),
+            )
+            enviado = st.form_submit_button("Guardar cambios", type="primary")
+        if enviado:
+            try:
+                mod_stock.actualizar_ficha(ing_id, nombre, tipo, categoria, minimo, proveedor, precio)
+                st.toast("Ficha guardada.")
+                st.rerun()
+            except Exception as e:
+                mostrar_error(e)
+
+    with st.expander("Eliminar este ítem"):
+        recetas_usan = mod_ing.recetas_que_usan_ingrediente(ing_id)
+        if recetas_usan:
+            nombres = ", ".join(r["nombre"] for r in recetas_usan)
+            st.warning(
+                f"No se puede eliminar: está en uso en {len(recetas_usan)} receta(s): {nombres}. "
+                "Quítalo primero de esas recetas (Recetas → Editar ingredientes)."
+            )
+        else:
+            confirmar = st.checkbox(f"Confirmo que quiero eliminar '{ing['nombre']}' definitivamente",
+                                    key=f"chk_eliminar_ing_{ing_id}")
+            if st.button("Eliminar ítem", type="secondary", disabled=not confirmar, key=f"btn_eliminar_ing_{ing_id}"):
                 try:
-                    mod_stock.configurar_item(ing_id, tipo, minimo, categoria)
-                    st.success("Configuración guardada.")
+                    mod_ing.eliminar_ingrediente(ing_id)
+                    st.toast(f"'{ing['nombre']}' eliminado.")
                     st.rerun()
                 except Exception as e:
                     mostrar_error(e)
+
+
+def seccion_inventario():
+    vista = selector_vista(
+        ["Resumen", "Registrar compra", "Contar / merma", "Por reponer", "Movimientos", "Catálogo"],
+        key="vista_inventario",
+    )
+    {
+        "Resumen": _inv_resumen,
+        "Registrar compra": _inv_compra,
+        "Contar / merma": _inv_conteo,
+        "Por reponer": _inv_por_reponer,
+        "Movimientos": _inv_movimientos,
+        "Catálogo": _inv_catalogo,
+    }[vista]()
 
 
 # --- Sección: Recetas -------------------------------------------------
@@ -706,7 +678,7 @@ def seccion_recetas():
                 )
             if not bolsas:
                 st.info(
-                    "Aún no hay empaques. Agrégalos en Ingredientes → Agregar "
+                    "Aún no hay empaques. Agrégalos en Inventario → Catálogo → Nuevo ítem "
                     "(Tipo: Insumo, Categoría: Empaque) y vuelve aquí."
                 )
             else:
@@ -1348,7 +1320,7 @@ def _bloque_faltantes_pedido(pedido_id: int, pedido: dict):
         st.warning(
             "📦 Con el stock actual **no alcanzan** los ingredientes: "
             + _texto_faltantes(faltantes)
-            + ". Se pueden registrar compras en Stock; igual se puede seguir con el pedido."
+            + ". Se pueden registrar compras en Inventario; igual se puede seguir con el pedido."
         )
 
 
@@ -1616,7 +1588,7 @@ def _resumen_items(items: list[tuple[int, int]], fecha: str, datos: dict,
     if faltantes:
         st.warning(
             "Con el stock actual no alcanzan: " + _texto_faltantes(faltantes)
-            + ". Puedes guardar igual y registrar la compra en Stock.",
+            + ". Puedes guardar igual y registrar la compra en Inventario.",
             icon=":material/inventory_2:",
         )
 
@@ -2182,9 +2154,8 @@ PAGINAS = {
     "por_cobrar": st.Page(seccion_por_cobrar, title="Por cobrar", icon=":material/request_quote:",
                           url_path="por-cobrar"),
     "recetas": st.Page(seccion_recetas, title="Recetas", icon=":material/menu_book:", url_path="recetas"),
-    "stock": st.Page(seccion_stock, title="Stock", icon=":material/inventory_2:", url_path="stock"),
-    "ingredientes": st.Page(seccion_ingredientes, title="Ingredientes e insumos", icon=":material/grocery:",
-                            url_path="ingredientes"),
+    "inventario": st.Page(seccion_inventario, title="Inventario", icon=":material/inventory_2:",
+                          url_path="inventario"),
     "ajustes": st.Page(seccion_ajustes, title="Ajustes", icon=":material/settings:", url_path="ajustes"),
 }
 
@@ -2192,7 +2163,7 @@ st.logo("assets/logo.svg", size="large")
 pagina = st.navigation({
     "Día a día": [PAGINAS["inicio"], PAGINAS["pedidos"], PAGINAS["clientes"]],
     "Dinero": [PAGINAS["caja"], PAGINAS["por_cobrar"]],
-    "Producción": [PAGINAS["recetas"], PAGINAS["stock"], PAGINAS["ingredientes"]],
+    "Producción": [PAGINAS["recetas"], PAGINAS["inventario"]],
     "Configuración": [PAGINAS["ajustes"]],
 })
 auth.mostrar_sesion_activa()

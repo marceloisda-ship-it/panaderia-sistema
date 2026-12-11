@@ -614,6 +614,32 @@ uno (en la misma pantalla o en la pestaña "Agregar ítems").
   páginas, 36 pestañas y guardar un pedido). Las secuencias no se
   deshacen: los pedidos #78–#80 se gastaron en pruebas.
 
+### 2026-12-11 — Inventario: Ingredientes + Stock (entrega 3 de 3)
+
+Ingredientes y Stock trabajaban sobre la misma tabla y se repetían
+(listado, alta, tipo/mínimo y precio en dos lugares). Ahora hay una sola
+página **Inventario** con 6 pestañas:
+
+- **Resumen**: estado, stock, mínimo, precio, valor y proveedor de cada
+  ítem, con filtros y totales (sin stock, queda poco, valor del stock).
+- **Registrar compra** y **Contar / merma** (conteo y merma lado a lado):
+  igual que antes.
+- **Por reponer**: igual que antes.
+- **Movimientos**: los movimientos de stock y el historial de precio del
+  ítem (gráfico; los registros y el borrado de uno erróneo en un
+  desplegable).
+- **Catálogo**: ficha completa del ítem en un solo formulario (nombre,
+  tipo/categoría, proveedor, precio, mínimo) con
+  `stock.actualizar_ficha` (una transacción; si el precio cambia queda en
+  el historial, ignorando diferencias de redondeo del tipo REAL); botón
+  **Nuevo ítem** (ventana emergente) y **Eliminar este ítem**. La unidad
+  base no se cambia.
+- Se quitaron `seccion_ingredientes`, `seccion_stock` y
+  `stock.configurar_item`. El menú de Producción queda: Recetas,
+  Inventario. La URL antigua (`/stock`, `/ingredientes`) ya no existe.
+- Pruebas: `pruebas/prueba_app_rollback.py` cubre las 6 pestañas y
+  guardar una ficha. Pedidos #82–#83 gastados en pruebas.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica
