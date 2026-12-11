@@ -26,6 +26,7 @@ caja (ver caja.py) y, si aplica, el gasto por comisión.
 """
 
 from datetime import date, datetime, timedelta
+import json
 from db import conectar, cache_lectura
 import caja as mod_caja
 import stock as mod_stock
@@ -261,37 +262,10 @@ def _detalle_pedido_sin_cache(pedido_id: int) -> dict:
     """Igual que `detalle_pedido`, pero leyendo siempre de la base. Para
     validaciones antes de escribir (ej. no cobrar dos veces un pedido),
     donde no conviene arriesgar un dato cacheado."""
-    conn = conectar()
-    try:
-        pedido = _obtener_pedido(conn, pedido_id)
-        filas = conn.execute(
-            """SELECT r.nombre, pi.receta_id, pi.cantidad, pi.precio_unitario
-               FROM pedido_items pi
-               JOIN recetas r ON r.id = pi.receta_id
-               WHERE pi.pedido_id = %s
-               ORDER BY r.nombre ASC""",
-            (pedido_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-
-    items = []
-    total = 0.0
-    for f in filas:
-        subtotal = f["cantidad"] * f["precio_unitario"]
-        total += subtotal
-        items.append({
-            "receta_id": f["receta_id"],
-            "nombre": f["nombre"],
-            "cantidad": f["cantidad"],
-            "precio_unitario": f["precio_unitario"],
-            "subtotal": round(subtotal, 2),
-        })
-
-    pedido["items"] = items
-    pedido["total"] = round(total, 2)
-    pedido["pagado"] = bool(pedido["pagado"])
-    return pedido
+    pedidos = _listar_pedidos_con_items(["p.id = %s"], [pedido_id], "p.id")
+    if not pedidos:
+        raise ValueError(f"No existe un pedido con id {pedido_id}")
+    return pedidos[0]
 
 
 def _formato_pesos(monto: float) -> str:
@@ -432,7 +406,22 @@ def listar_pedidos(desde: str | None = None, hasta: str | None = None,
 
 
 def _listar_pedidos_con_items(condiciones: list[str], parametros: list, orden: str) -> list[dict]:
-    query = """SELECT p.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
+    """Pedidos con sus ítems en UNA sola consulta (los ítems vienen como
+    JSON por pedido). Contra Supabase cada consulta es un viaje de red
+    (~0,15-0,2 s desde Streamlit Cloud), así que juntar pedidos e ítems
+    ahorra un viaje en cada lista y en cada detalle."""
+    query = """SELECT p.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono,
+                      COALESCE((
+                          SELECT json_agg(json_build_object(
+                                     'receta_id', pi.receta_id,
+                                     'nombre', r.nombre,
+                                     'cantidad', pi.cantidad,
+                                     'precio_unitario', pi.precio_unitario)
+                                 ORDER BY r.nombre ASC)
+                          FROM pedido_items pi
+                          JOIN recetas r ON r.id = pi.receta_id
+                          WHERE pi.pedido_id = p.id
+                      ), '[]'::json) AS items_json
                FROM pedidos p
                JOIN clientes c ON c.id = p.cliente_id"""
     if condiciones:
@@ -442,32 +431,17 @@ def _listar_pedidos_con_items(condiciones: list[str], parametros: list, orden: s
     conn = conectar()
     try:
         pedidos = [dict(f) for f in conn.execute(query, parametros).fetchall()]
-        ids = [p["id"] for p in pedidos]
-
-        items_por_pedido = {pid: [] for pid in ids}
-        if ids:
-            filas_items = conn.execute(
-                """SELECT pi.pedido_id, r.nombre, pi.receta_id, pi.cantidad, pi.precio_unitario
-                   FROM pedido_items pi
-                   JOIN recetas r ON r.id = pi.receta_id
-                   WHERE pi.pedido_id = ANY(%s)
-                   ORDER BY r.nombre ASC""",
-                (ids,),
-            ).fetchall()
-            for f in filas_items:
-                subtotal = f["cantidad"] * f["precio_unitario"]
-                items_por_pedido[f["pedido_id"]].append({
-                    "receta_id": f["receta_id"],
-                    "nombre": f["nombre"],
-                    "cantidad": f["cantidad"],
-                    "precio_unitario": f["precio_unitario"],
-                    "subtotal": round(subtotal, 2),
-                })
     finally:
         conn.close()
 
     for p in pedidos:
-        p["items"] = items_por_pedido[p["id"]]
+        items_json = p.pop("items_json")
+        if isinstance(items_json, str):  # por si el driver no decodifica JSON
+            items_json = json.loads(items_json)
+        p["items"] = [
+            {**i, "subtotal": round(i["cantidad"] * i["precio_unitario"], 2)}
+            for i in items_json
+        ]
         p["total"] = round(sum(i["subtotal"] for i in p["items"]), 2)
         p["pagado"] = bool(p["pagado"])
 

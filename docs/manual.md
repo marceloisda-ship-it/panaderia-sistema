@@ -652,6 +652,12 @@ no cambian. Si sigue lento, quedan dos opciones: invalidar el caché por
 tema en vez de vaciarlo entero en cada commit, o mover la base a una
 región de EE.UU.
 
+Segunda medición (Pedidos → Línea de producción, caché vacío): 1,3 s,
+7 consultas, ~0,19 s cada una. `_listar_pedidos_con_items` y el detalle
+de un pedido pasan de 2 consultas a 1 (ítems como `json_agg` por pedido);
+comparado contra los 73 pedidos reales: resultado idéntico. Con caché
+lleno la pantalla no consulta la base; se vacía tras cada guardado.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica
