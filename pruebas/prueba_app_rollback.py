@@ -1,0 +1,137 @@
+"""
+Prueba de la app completa con AppTest contra la base REAL de Supabase,
+sin dejar rastro: todo corre en una sola transacción que se deshace al
+final (ROLLBACK). Los commit() de la app no confirman nada.
+
+Recorre las 9 páginas y todas sus pestañas, y guarda un pedido de prueba
+desde "Nuevo pedido" (la tabla de productos se simula: AppTest no puede
+editar un st.data_editor).
+
+Uso (desde cualquier carpeta; necesita pg8000 y la red que llegue a Supabase):
+    py -X utf8 pruebas/prueba_app_rollback.py <carpeta del proyecto> <carpeta respaldos_supabase>
+
+Ojo: las secuencias de Postgres no se deshacen, así que cada corrida
+"gasta" números de pedido (quedan saltos en la numeración).
+"""
+import os, ssl, sys, tomllib, types
+from urllib.parse import unquote, urlparse
+import pg8000.dbapi
+pg8000.dbapi.paramstyle = "pyformat"
+PROY, RESP = sys.argv[1], sys.argv[2]
+sec = tomllib.load(open(os.path.join(PROY, ".streamlit/secrets.toml"), "rb"))
+u = urlparse(sec["postgres"]["url"])
+ctx = ssl.create_default_context(cafile=os.path.join(RESP, "ca", "prod-ca-2021.crt"))
+raw = pg8000.dbapi.connect(user=unquote(u.username), password=unquote(u.password), host=u.hostname,
+                           port=u.port, database=u.path.lstrip("/"), ssl_context=ctx, timeout=60)
+import datetime as _dt
+def lit(v):
+    if v is None: return "NULL"
+    if isinstance(v, bool): return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, float)): return repr(v)
+    if isinstance(v, _dt.datetime): return "'" + v.isoformat() + "'::timestamp"
+    if isinstance(v, _dt.date): return "'" + v.isoformat() + "'::date"
+    if isinstance(v, (list, tuple)): return "ARRAY[" + ",".join(lit(x) for x in v) + "]"
+    return "'" + str(v).replace("'", "''") + "'"
+def render(q, p):
+    if not p: return q
+    if isinstance(p, dict): return q % {k: lit(v) for k, v in p.items()}
+    return q % tuple(lit(x) for x in p)
+class Cur:
+    def __init__(s): s.c = raw.cursor()
+    def _d(s, r): return None if r is None else dict(zip([d[0] for d in s.c.description], r))
+    def execute(s, q, p=()): s.c.execute(render(q, p)); return s
+    def executemany(s, q, ps):
+        for p in ps: s.c.execute(render(q, p))
+        return s
+    def fetchone(s): return s._d(s.c.fetchone())
+    def fetchall(s): return [s._d(r) for r in s.c.fetchall()]
+class Conn:
+    def execute(s, q, p=()): return Cur().execute(q, p)
+    def cursor(s): return Cur()
+    def commit(s): pass
+    def rollback(s): pass
+    def close(s): pass
+db = types.ModuleType("db"); db.conectar = lambda: Conn(); db.cache_lectura = lambda f: f
+db.VERSION_ESQUEMA = 5; db.inicializar_db = lambda: None
+db.metricas_consultas = lambda: {"consultas": 0, "segundos": 0.0}; db.reiniciar_metricas = lambda: None
+sys.modules["db"] = db
+auth = types.ModuleType("auth"); auth.mostrar_login = lambda: None; auth.mostrar_sesion_activa = lambda: None
+sys.modules["auth"] = auth
+sys.path.insert(0, PROY); os.chdir(PROY)
+
+from streamlit.testing.v1 import AppTest
+def errores(at):
+    return [e.value for e in at.exception] + [e.value for e in at.error]
+import streamlit as st
+_orig_nav = st.navigation
+DESTINO = {"titulo": None}
+def _nav(paginas, **kw):
+    elegido = _orig_nav(paginas, **kw)
+    if DESTINO["titulo"]:
+        for grupo in paginas.values():
+            for pg in grupo:
+                if pg.title == DESTINO["titulo"]:
+                    elegido._can_be_called = False
+                    pg._can_be_called = True
+                    return pg
+    return elegido
+st.navigation = _nav
+
+def ir(at, titulo):
+    DESTINO["titulo"] = titulo
+    at.run()
+    err = errores(at)
+    print(f"{titulo:24s}", "OK" if not err else err)
+    return at
+
+try:
+    at = AppTest.from_file(os.path.join(PROY, "app.py"), default_timeout=180)
+    at.session_state["usuario"] = {"email": "prueba@x", "id": "1"}
+    for t in ["Inicio", "Pedidos", "Clientes", "Flujo de caja", "Por cobrar", "Recetas", "Stock",
+              "Ingredientes e insumos", "Ajustes"]:
+        ir(at, t)
+    VISTAS = {
+        "Pedidos": ("vista_pedidos", ["Planificación", "Agenda", "Nuevo pedido", "Línea de producción"]),
+        "Flujo de caja": ("vista_caja", ["Registrar ingreso", "Registrar gasto", "Movimientos", "Reporte por período"]),
+        "Recetas": ("vista_recetas", ["Reporte de rentabilidad", "Crear receta", "Editar ingredientes", "Detalle de receta"]),
+        "Stock": ("vista_stock", ["Resumen", "Registrar compra", "Contar / ajustar", "Por reponer", "Movimientos", "Configurar"]),
+        "Ingredientes e insumos": ("vista_ingredientes", ["Listado", "Agregar", "Actualizar precio", "Historial de precio", "Eliminar"]),
+        "Clientes": ("vista_clientes", ["Listado", "Agregar", "Ficha / Historial", "Reportes"]),
+        "Ajustes": ("vista_ajustes", ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza"]),
+    }
+    for t, (clave, ops) in VISTAS.items():
+        DESTINO["titulo"] = t
+        for op in ops:
+            at.session_state[clave] = op
+            at.run()
+            err = errores(at)
+            print(f"  {t} / {op}:", "OK" if not err else err)
+
+    # Nuevo pedido con la tabla simulada (2 productos)
+    import pandas as pd
+    _orig_editor = st.data_editor
+    def _editor(df, key=None, column_config=None, **kw):
+        _orig_editor(df, key=key, column_config=column_config, **kw)
+        if key and key.startswith("items_nuevo_"):
+            ops = column_config["Producto"]["type_config"]["options"]
+            return pd.DataFrame([{"Producto": ops[0], "Cantidad": 2}, {"Producto": ops[1], "Cantidad": 1},
+                                 {"Producto": None, "Cantidad": 1}])
+        return df
+    st.data_editor = _editor
+    DESTINO["titulo"] = "Pedidos"; at.session_state["vista_pedidos"] = "Nuevo pedido"; at.run()
+    print("métricas con 2 productos:", [(m.label, m.value) for m in at.metric])
+    print("avisos:", [w.value[:90] for w in at.warning])
+    sel = [x for x in at.selectbox if x.key.startswith("cliente_")][0]
+    sel.set_value(sel.options[0] if False else None)
+    # elegir el primer cliente por id real
+    cid = Cur().execute("SELECT id FROM clientes ORDER BY id LIMIT 1").fetchone()["id"]
+    sel.set_value(cid).run()
+    btn = [b for b in at.button if b.label == "Guardar pedido"][0]
+    print("botón habilitado:", not btn.disabled)
+    btn.click().run()
+    print("tras guardar:", errores(at) or "OK", [x.value for x in at.success])
+    print("métricas tras limpiar:", [(m.label, m.value) for m in at.metric][:2])
+    ult = Cur().execute("SELECT p.id, p.estado, count(pi.*) AS n FROM pedidos p JOIN pedido_items pi ON pi.pedido_id=p.id GROUP BY p.id ORDER BY p.id DESC LIMIT 1").fetchone()
+    print("último pedido en la transacción:", ult)
+finally:
+    raw.rollback(); raw.close(); print("ROLLBACK")

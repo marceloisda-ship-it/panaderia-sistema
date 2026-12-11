@@ -591,6 +591,29 @@ con 8 módulos sueltos) y lenta.
 - Próximas entregas: (2) Nuevo pedido en una sola pantalla, (3) unir
   Ingredientes y Stock en "Inventario".
 
+### 2026-12-11 — Nuevo pedido en una sola pantalla (entrega 2 de 3)
+
+Antes se creaba el pedido vacío y después se agregaban los ítems uno a
+uno (en la misma pantalla o en la pestaña "Agregar ítems").
+
+- **Pedidos → Nuevo pedido**: cliente (existente con buscador, o nuevo),
+  fecha, canal, notas y una **tabla de productos** (receta + cantidad,
+  filas con +). Antes de guardar muestra total, panes, capacidad del día
+  y faltantes de stock. Un solo botón **Guardar pedido**.
+- Se guarda todo en **una transacción** (`pedidos.crear_pedido_completo`,
+  incluido el cliente nuevo): no quedan pedidos vacíos.
+- **Cambiar productos** de un pedido `recibido`/`confirmado`: interruptor
+  en el detalle del pedido, misma tabla (`pedidos.reemplazar_items_pedido`).
+  Los ítems que ya estaban conservan su precio pactado; los nuevos toman
+  el precio actual. Se quitó la pestaña "Agregar ítems".
+- Total, capacidad y faltantes se calculan con datos en caché
+  (`recetas.datos_para_pedidos`, `stock.faltantes_items`,
+  `produccion.capacidad_items`): editar la tabla no consulta la base.
+- **Pruebas**: `pruebas/prueba_app_rollback.py` corre la app completa con
+  AppTest contra Supabase dentro de una transacción con ROLLBACK (9
+  páginas, 36 pestañas y guardar un pedido). Las secuencias no se
+  deshacen: los pedidos #78–#80 se gastaron en pruebas.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica
@@ -608,7 +631,9 @@ con 8 módulos sueltos) y lenta.
 - **Reiniciar tras migrar**: además de subir `VERSION_ESQUEMA`, hacer
   "Reboot app" en Streamlit Cloud; si no, el proceso conserva el `db.py`
   viejo (pasó el 2026-11-13: `UndefinedTable` en `movimientos_stock`).
-- **PC de desarrollo**: el Control de aplicaciones de Windows bloquea las
+- **PC de desarrollo** *(actualizado 2026-12-11: pandas ya carga y la red
+  llega a Supabase; con `pruebas/prueba_app_rollback.py` se prueba la app
+  completa con AppTest)*: el Control de aplicaciones de Windows bloqueaba las
   DLL de `psycopg2` y `pandas`, así que la app **no corre localmente**
   (ni con `streamlit run` ni con `AppTest`). Para revisar el código se
   usa `py -m pyflakes` y pruebas con módulos simulados; la prueba real es

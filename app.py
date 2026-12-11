@@ -1533,23 +1533,175 @@ def _vista_por_cobrar():
             _form_registrar_pago(p["id"], "por_cobrar")
 
 
-@st.dialog("¿Quitar este ítem?")
-def _confirmar_quitar_item(pedido: dict, receta_id: int, nombre: str):
-    item = next(i for i in pedido["items"] if i["receta_id"] == receta_id)
-    st.write(
-        f"Vas a quitar **{item['cantidad']} x {nombre}** del pedido "
-        f"**#{pedido['id']}** de **{pedido['cliente_nombre']}**."
+def _fmt_pesos(valor: float) -> str:
+    return f"${valor:,.0f}".replace(",", ".")
+
+
+def _editor_items(key: str, datos: dict, items_actuales: list[dict] | None = None,
+                  precios_fijos: dict[int, float] | None = None) -> list[tuple[int, int]]:
+    """Tabla editable de productos (receta + cantidad) de un pedido. Retorna
+    [(receta_id, cantidad)] con las filas completas. Se calcula todo con
+    datos en caché: editar la tabla no consulta la base."""
+    precios_fijos = precios_fijos or {}
+    actuales = {i["receta_id"] for i in (items_actuales or [])}
+    recetas = [r for r in datos["recetas"] if r["activo"] or r["id"] in actuales]
+    etiqueta_a_id = {}
+    id_a_etiqueta = {}
+    for r in recetas:
+        precio = precios_fijos.get(r["id"], r["precio_venta"])
+        etiqueta = f"{r['nombre']} · {_fmt_pesos(precio)}"
+        etiqueta_a_id[etiqueta] = r["id"]
+        id_a_etiqueta[r["id"]] = etiqueta
+
+    if items_actuales:
+        filas = [{"Producto": id_a_etiqueta.get(i["receta_id"]), "Cantidad": int(i["cantidad"])}
+                 for i in items_actuales]
+    else:
+        filas = [{"Producto": None, "Cantidad": 1}]
+    df = pd.DataFrame(filas, columns=["Producto", "Cantidad"]).astype({"Producto": "object", "Cantidad": "int64"})
+
+    editado = st.data_editor(
+        df,
+        key=key,
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Producto": st.column_config.SelectboxColumn(
+                "Producto", options=list(etiqueta_a_id), required=True, width="large",
+            ),
+            "Cantidad": st.column_config.NumberColumn(
+                "Cantidad", min_value=1, step=1, format="%d", default=1, required=True,
+            ),
+        },
     )
-    col_si, col_no = st.columns(2)
-    if col_si.button("Sí, quitar", type="primary", width="stretch"):
+    items = []
+    for _, fila in editado.iterrows():
+        producto, cantidad = fila["Producto"], fila["Cantidad"]
+        if producto in etiqueta_a_id and pd.notna(cantidad) and int(cantidad) > 0:
+            items.append((etiqueta_a_id[producto], int(cantidad)))
+    return items
+
+
+def _resumen_items(items: list[tuple[int, int]], fecha: str, datos: dict,
+                   excluir_pedido_id: int | None = None,
+                   precios_fijos: dict[int, float] | None = None) -> None:
+    """Total del pedido en armado y avisos de capacidad y de faltantes,
+    antes de guardar. No bloquea: solo informa."""
+    precios_fijos = precios_fijos or {}
+    precio = {r["id"]: precios_fijos.get(r["id"], r["precio_venta"]) for r in datos["recetas"]}
+    total = sum(precio.get(rid, 0) * cant for rid, cant in items)
+    unidades = sum(cant for _, cant in items)
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Total", _fmt_pesos(total))
+    c2.metric("Panes", unidades)
+    if not items:
+        c3.metric("Capacidad del día", "—")
+        return
+    cap = mod_prod.capacidad_items(fecha, items, datos["recetas"], excluir_pedido_id=excluir_pedido_id)
+    usado = cap["comprometido_min"] + cap["necesario_min"]
+    c3.metric(
+        "Capacidad del día",
+        f"{usado / 60:.1f} de {cap['disponible_min'] / 60:.1f} h".replace(".", ","),
+        help="Tiempo de preparación ya comprometido ese día más el de este pedido.",
+    )
+    if not cap["cabe"]:
+        st.warning(
+            f"Este pedido necesita {cap['necesario_min']:.0f} min y ese día quedan "
+            f"{max(cap['libre_min'], 0):.0f} min libres. Puedes guardarlo igual si decides sobrevender.",
+            icon=":material/schedule:",
+        )
+    faltantes = mod_stock.faltantes_items(items, datos["consumo"], mod_stock.listar_stock())
+    if faltantes:
+        st.warning(
+            "Con el stock actual no alcanzan: " + _texto_faltantes(faltantes)
+            + ". Puedes guardar igual y registrar la compra en Stock.",
+            icon=":material/inventory_2:",
+        )
+
+
+def _vista_nuevo_pedido():
+    """Pedido completo en una sola pantalla: cliente, entrega y productos,
+    con total y avisos antes de guardar, y un solo botón."""
+    n = st.session_state.setdefault("pedido_nuevo_n", 0)  # cambia tras guardar: limpia la pantalla
+    aviso = st.session_state.pop("pedido_nuevo_ok", None)
+    if aviso:
+        st.success(aviso, icon=":material/check_circle:")
+
+    datos = mod_rec.datos_para_pedidos()
+    clientes = mod_clientes.listar_clientes()
+
+    with st.container(border=True):
+        st.markdown("**Cliente y entrega**")
+        modo = st.segmented_control(
+            "Cliente", ["Cliente existente", "Cliente nuevo"],
+            default="Cliente existente" if clientes else "Cliente nuevo", required=True,
+            key=f"modo_cliente_{n}", label_visibility="collapsed",
+        )
+        cliente_id, nuevo_cliente = None, None
+        if modo == "Cliente existente":
+            opciones = {c["id"]: c for c in clientes}
+            cliente_id = st.selectbox(
+                "Cliente", list(opciones), index=None, placeholder="Escribe para buscar…",
+                format_func=lambda cid: opciones[cid]["nombre"]
+                + (f" · {opciones[cid]['telefono']}" if opciones[cid].get("telefono") else ""),
+                key=f"cliente_{n}",
+            )
+        else:
+            c1, c2, c3 = st.columns(3)
+            nuevo_cliente = {
+                "nombre": c1.text_input("Nombre", key=f"nc_nombre_{n}"),
+                "telefono": c2.text_input("Teléfono (opcional)", key=f"nc_tel_{n}"),
+                "direccion": c3.text_input("Dirección (opcional)", key=f"nc_dir_{n}"),
+            }
+        c1, c2 = st.columns(2)
+        fecha = c1.date_input("Fecha de entrega", value=date.today(), format="DD/MM/YYYY", key=f"fecha_{n}")
+        canal = c2.selectbox(
+            "¿Por dónde llegó?", mod_pedidos.CANALES_VALIDOS,
+            format_func=lambda c: mod_pedidos.ETIQUETAS_CANAL[c], key=f"canal_{n}",
+        )
+        notas = st.text_input("Notas (opcional)", key=f"notas_{n}")
+
+    with st.container(border=True):
+        st.markdown("**Productos**")
+        st.caption("Elige el producto en cada fila; agrega filas con el **+** al pie de la tabla.")
+        items = _editor_items(f"items_nuevo_{n}", datos)
+        _resumen_items(items, fecha.isoformat(), datos)
+
+    if st.button("Guardar pedido", type="primary", icon=":material/check:", disabled=not items):
         try:
-            mod_pedidos.quitar_item_pedido(pedido["id"], receta_id)
-            st.toast(f"'{nombre}' quitado del pedido #{pedido['id']}.")
+            pedido_id = mod_pedidos.crear_pedido_completo(
+                cliente_id, fecha.isoformat(), items, notas=notas or None,
+                canal_origen=canal, nuevo_cliente=nuevo_cliente,
+            )
+            st.session_state["pedido_nuevo_ok"] = (
+                f"Pedido #{pedido_id} guardado para el {fecha.strftime('%d/%m/%Y')}."
+            )
+            st.session_state["pedido_nuevo_n"] = n + 1
             st.rerun()
         except Exception as e:
             mostrar_error(e)
-    if col_no.button("Cancelar", width="stretch"):
-        st.rerun()
+
+
+def _bloque_editar_items(pedido_id: int, pedido: dict):
+    """Cambiar los productos de un pedido que todavía no se hornea."""
+    v = st.session_state.get(f"editar_items_v_{pedido_id}", 0)
+    if not st.toggle("Cambiar productos", key=f"tg_items_{pedido_id}_{v}"):
+        return
+    datos = mod_rec.datos_para_pedidos()
+    fijos = {i["receta_id"]: i["precio_unitario"] for i in pedido["items"]}
+    items = _editor_items(f"items_ped_{pedido_id}_{v}", datos, pedido["items"], fijos)
+    _resumen_items(items, pedido["fecha_entrega"], datos, excluir_pedido_id=pedido_id, precios_fijos=fijos)
+    if st.button("Guardar cambios", type="primary", icon=":material/check:",
+                 disabled=not items, key=f"btn_items_{pedido_id}_{v}"):
+        try:
+            mod_pedidos.reemplazar_items_pedido(pedido_id, items)
+            st.session_state[f"editar_items_v_{pedido_id}"] = v + 1
+            st.toast(f"Productos del pedido #{pedido_id} actualizados.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
 
 
 def _detalle_pedido_completo(pedido_id: int):
@@ -1570,6 +1722,8 @@ def _detalle_pedido_completo(pedido_id: int):
         st.dataframe(pd.DataFrame(pedido["items"]), width='stretch', hide_index=True)
     else:
         st.info("Este pedido todavía no tiene ítems.")
+    if pedido["estado"] in ("recibido", "confirmado"):
+        _bloque_editar_items(pedido_id, pedido)
 
     abierto = pedido["estado"] in mod_pedidos.ESTADOS_ABIERTOS
 
@@ -1687,7 +1841,7 @@ def seccion_pedidos():
         )
         st.page_link(PAGINAS["por_cobrar"], label="Ir a Por cobrar", icon=":material/arrow_forward:")
     vista = selector_vista(
-        ["Planificación", "Agenda", "Crear pedido", "Agregar ítems", "Línea de producción"],
+        ["Planificación", "Agenda", "Nuevo pedido", "Línea de producción"],
         key="vista_pedidos",
     )
 
@@ -1776,151 +1930,8 @@ def seccion_pedidos():
                 except Exception as e:
                     mostrar_error(e)
 
-    elif vista == "Crear pedido":
-        clientes_existentes = mod_clientes.listar_clientes()
-        modo_cliente = st.radio(
-            "Cliente",
-            ["Elegir existente", "Crear nuevo"],
-            horizontal=True,
-            index=0 if clientes_existentes else 1,
-            key="modo_cliente_pedido",
-        )
-
-        cliente_id = None
-        if modo_cliente == "Elegir existente":
-            cliente_id = selector_cliente("Cliente", "sel_cliente_pedido")
-        else:
-            st.caption("Se creará una ficha nueva en Clientes con estos datos.")
-
-        with st.form("form_crear_pedido", clear_on_submit=True):
-            if modo_cliente == "Crear nuevo":
-                nuevo_nombre = st.text_input("Nombre del cliente", key="nuevo_cliente_nombre_pedido")
-                nuevo_telefono = st.text_input("Teléfono (opcional)", key="nuevo_cliente_telefono_pedido")
-                nuevo_direccion = st.text_input("Dirección (opcional)", key="nuevo_cliente_direccion_pedido")
-            fecha_entrega = st.date_input("Fecha de entrega", value=date.today())
-            canal = st.selectbox(
-                "¿Por dónde llegó el pedido?", mod_pedidos.CANALES_VALIDOS,
-                format_func=lambda c: mod_pedidos.ETIQUETAS_CANAL[c], key="canal_pedido",
-            )
-            notas = st.text_area("Notas (opcional)")
-            enviado = st.form_submit_button("Crear pedido")
-
-        if enviado:
-            try:
-                if modo_cliente == "Crear nuevo":
-                    cliente_id = mod_clientes.crear_cliente(
-                        nuevo_nombre, nuevo_telefono or None, nuevo_direccion or None
-                    )
-                elif cliente_id is None:
-                    raise ValueError("Selecciona un cliente")
-
-                pedido_id = mod_pedidos.crear_pedido(
-                    cliente_id, fecha_entrega.isoformat(), notas or None, canal_origen=canal
-                )
-                mensaje = f"Pedido #{pedido_id} creado. Agrégale ítems aquí mismo abajo."
-                if modo_cliente == "Crear nuevo":
-                    mensaje = f"Cliente '{nuevo_nombre}' creado. " + mensaje
-                st.success(mensaje)
-                st.session_state["pedido_en_construccion"] = pedido_id
-            except Exception as e:
-                mostrar_error(e)
-
-        pedido_nuevo_id = st.session_state.get("pedido_en_construccion")
-        if pedido_nuevo_id is not None:
-            try:
-                pedido_nuevo = mod_pedidos.detalle_pedido(pedido_nuevo_id)
-            except ValueError:
-                # El pedido ya no existe (por ejemplo, se eliminó desde Línea de producción).
-                del st.session_state["pedido_en_construccion"]
-                pedido_nuevo = None
-
-            if pedido_nuevo is not None:
-                st.divider()
-                st.subheader(f"Ítems del pedido #{pedido_nuevo_id} · {pedido_nuevo['cliente_nombre']}")
-                st.caption(f"Entrega: {pedido_nuevo['fecha_entrega']}")
-
-                receta_id = selector_receta("Receta", "sel_receta_pedido_nuevo")
-                if receta_id is not None:
-                    cantidad = st.number_input("Cantidad", min_value=1, step=1, key="cant_item_pedido_nuevo")
-
-                    disponibilidad = mod_prod.verificar_disponibilidad(
-                        pedido_nuevo["fecha_entrega"], receta_id, cantidad, excluir_pedido_id=pedido_nuevo_id
-                    )
-                    if not disponibilidad["cabe"]:
-                        st.warning(
-                            f"⚠ Esto sobrepasa tu capacidad para el {pedido_nuevo['fecha_entrega']}: "
-                            f"necesita {disponibilidad['tiempo_necesario_min']:.0f} min y solo "
-                            f"quedan {disponibilidad['libre_min']:.0f} min libres ese día. "
-                            "Puedes agregarlo igual si decides sobrevender a propósito."
-                        )
-
-                    if st.button("Agregar/actualizar ítem", key="btn_agregar_item_pedido_nuevo"):
-                        try:
-                            mod_pedidos.agregar_item_pedido(pedido_nuevo_id, receta_id, cantidad)
-                            st.success("Ítem agregado/actualizado en el pedido.")
-                            st.rerun()
-                        except Exception as e:
-                            mostrar_error(e)
-
-                if pedido_nuevo["items"]:
-                    st.dataframe(pd.DataFrame(pedido_nuevo["items"]), width='stretch', hide_index=True)
-                    st.metric("Total del pedido", f"${pedido_nuevo['total']:.2f}")
-
-                if st.button("Terminar y crear otro pedido"):
-                    del st.session_state["pedido_en_construccion"]
-                    st.rerun()
-
-    elif vista == "Agregar ítems":
-        # Solo se agregan ítems antes de empezar a hornear.
-        pedido_id = selector_pedido(
-            "Pedido", "sel_pedido_items",
-            filtro=lambda p: p["estado"] in ("recibido", "confirmado"),
-        )
-        if pedido_id is not None:
-            pedido = mod_pedidos.detalle_pedido(pedido_id)
-
-            # 1. Ítems actuales y su tabla
-            st.subheader("Ítems actuales del pedido")
-            if pedido["items"]:
-                st.dataframe(pd.DataFrame(pedido["items"]), width='stretch', hide_index=True)
-                st.metric("Total del pedido", f"${pedido['total']:.2f}")
-            else:
-                st.caption("Este pedido todavía no tiene ítems.")
-
-            # 2. Ítem para agregar y su cantidad
-            receta_id = selector_receta("Ítem para agregar", "sel_receta_para_pedido")
-            if receta_id is not None:
-                cantidad = st.number_input("Cantidad", min_value=1, step=1, key="cant_item_pedido")
-
-                disponibilidad = mod_prod.verificar_disponibilidad(
-                    pedido["fecha_entrega"], receta_id, cantidad, excluir_pedido_id=pedido_id
-                )
-                if not disponibilidad["cabe"]:
-                    st.warning(
-                        f"⚠ Esto sobrepasa tu capacidad para el {pedido['fecha_entrega']}: "
-                        f"necesita {disponibilidad['tiempo_necesario_min']:.0f} min y solo "
-                        f"quedan {disponibilidad['libre_min']:.0f} min libres ese día. "
-                        "Puedes agregarlo igual si decides sobrevender a propósito."
-                    )
-
-                if st.button("Agregar/actualizar ítem"):
-                    try:
-                        mod_pedidos.agregar_item_pedido(pedido_id, receta_id, cantidad)
-                        st.toast("Ítem agregado/actualizado en el pedido.")
-                        st.rerun()
-                    except Exception as e:
-                        mostrar_error(e)
-
-            # 3. Ítem para quitar
-            if pedido["items"]:
-                st.divider()
-                col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
-                opciones_quitar = {i["nombre"]: i["receta_id"] for i in pedido["items"]}
-                nombre_a_quitar = col_sel.selectbox(
-                    "Ítem para quitar", list(opciones_quitar.keys()), key="sel_quitar_item_pedido"
-                )
-                if col_btn.button("Quitar ítem", type="secondary"):
-                    _confirmar_quitar_item(pedido, opciones_quitar[nombre_a_quitar], nombre_a_quitar)
+    elif vista == "Nuevo pedido":
+        _vista_nuevo_pedido()
 
     elif vista == "Línea de producción":
         _vista_linea_produccion()

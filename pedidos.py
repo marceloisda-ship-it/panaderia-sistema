@@ -130,6 +130,114 @@ def quitar_item_pedido(pedido_id: int, receta_id: int) -> None:
         conn.close()
 
 
+def _normalizar_items(items) -> dict[int, int]:
+    """[(receta_id, cantidad), ...] → {receta_id: cantidad}. Si una receta
+    viene repetida, se suman las cantidades."""
+    resultado: dict[int, int] = {}
+    for receta_id, cantidad in items:
+        cantidad = int(cantidad)
+        if cantidad <= 0:
+            raise ValueError("Cada producto debe tener una cantidad mayor a 0")
+        resultado[int(receta_id)] = resultado.get(int(receta_id), 0) + cantidad
+    return resultado
+
+
+def _precios_recetas(cursor, receta_ids) -> dict[int, float]:
+    cursor.execute("SELECT id, precio_venta FROM recetas WHERE id = ANY(%s)", (list(receta_ids),))
+    precios = {f["id"]: f["precio_venta"] for f in cursor.fetchall()}
+    faltan = set(receta_ids) - set(precios)
+    if faltan:
+        raise ValueError(f"No existe una receta con id {sorted(faltan)[0]}")
+    return precios
+
+
+def crear_pedido_completo(cliente_id: int | None, fecha_entrega: str, items,
+                          notas: str | None = None, canal_origen: str | None = None,
+                          nuevo_cliente: dict | None = None) -> int:
+    """Crea el pedido con todos sus ítems en una sola transacción (y, si se
+    pasa `nuevo_cliente` = {nombre, telefono, direccion}, también la ficha
+    del cliente). O se guarda todo o no se guarda nada: no quedan pedidos
+    vacíos a medio armar. Los precios unitarios se toman del precio_venta
+    actual de cada receta. Retorna el id del pedido."""
+    if canal_origen is not None and canal_origen not in CANALES_VALIDOS:
+        raise ValueError(f"canal_origen debe ser uno de {CANALES_VALIDOS}")
+    por_receta = _normalizar_items(items)
+    if not por_receta:
+        raise ValueError("Agrega al menos un producto al pedido")
+    ahora = datetime.now().isoformat(timespec="seconds")
+
+    conn = conectar()
+    try:
+        cursor = conn.cursor()
+        if nuevo_cliente is not None:
+            nombre = (nuevo_cliente.get("nombre") or "").strip()
+            if not nombre:
+                raise ValueError("Escribe el nombre del cliente nuevo")
+            cursor.execute(
+                """INSERT INTO clientes (nombre, telefono, direccion, notas, fecha_creacion)
+                   VALUES (%s, %s, %s, NULL, %s) RETURNING id""",
+                (nombre, nuevo_cliente.get("telefono") or None,
+                 nuevo_cliente.get("direccion") or None, ahora),
+            )
+            cliente_id = cursor.fetchone()["id"]
+        elif cliente_id is None:
+            raise ValueError("Elige un cliente")
+        else:
+            cursor.execute("SELECT id FROM clientes WHERE id = %s", (cliente_id,))
+            if cursor.fetchone() is None:
+                raise ValueError(f"No existe un cliente con id {cliente_id}")
+
+        precios = _precios_recetas(cursor, por_receta)
+        cursor.execute(
+            """INSERT INTO pedidos (cliente_id, fecha_entrega, estado, pagado, notas,
+                                    fecha_creacion, canal_origen)
+               VALUES (%s, %s, 'recibido', FALSE, %s, %s, %s)
+               RETURNING id""",
+            (cliente_id, fecha_entrega, notas, ahora, canal_origen),
+        )
+        pedido_id = cursor.fetchone()["id"]
+        cursor.executemany(
+            """INSERT INTO pedido_items (pedido_id, receta_id, cantidad, precio_unitario)
+               VALUES (%s, %s, %s, %s)""",
+            [(pedido_id, rid, cant, precios[rid]) for rid, cant in por_receta.items()],
+        )
+        conn.commit()
+        return pedido_id
+    finally:
+        conn.close()
+
+
+def reemplazar_items_pedido(pedido_id: int, items) -> None:
+    """Deja el pedido exactamente con estos ítems, en una sola transacción.
+    Los que ya estaban conservan su precio unitario (el pactado al tomar el
+    pedido); los nuevos toman el precio_venta actual. Solo antes de
+    hornear (recibido / confirmado): después, el stock ya se descontó."""
+    por_receta = _normalizar_items(items)
+    if not por_receta:
+        raise ValueError("El pedido debe tener al menos un producto (o elimínalo)")
+    conn = conectar()
+    try:
+        cursor = conn.cursor()
+        pedido = _obtener_pedido(conn, pedido_id)
+        if pedido["estado"] not in ("recibido", "confirmado"):
+            raise ValueError("Solo se pueden cambiar los productos antes de pasar a producción")
+        precios = _precios_recetas(cursor, por_receta)
+        cursor.execute(
+            "DELETE FROM pedido_items WHERE pedido_id = %s AND NOT (receta_id = ANY(%s))",
+            (pedido_id, list(por_receta)),
+        )
+        cursor.executemany(
+            """INSERT INTO pedido_items (pedido_id, receta_id, cantidad, precio_unitario)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (pedido_id, receta_id)
+               DO UPDATE SET cantidad = excluded.cantidad""",
+            [(pedido_id, rid, cant, precios[rid]) for rid, cant in por_receta.items()],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _obtener_pedido(conn, pedido_id: int) -> dict:
     fila = conn.execute(
         """SELECT p.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono

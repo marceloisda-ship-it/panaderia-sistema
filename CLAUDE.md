@@ -23,9 +23,9 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   profesional y más rápida). Entrega 1 hecha: menú por grupos con
   `st.navigation` (diccionario `PAGINAS` al final de `app.py`), página
   Ajustes, Por cobrar propia, tema de marca en `.streamlit/config.toml`,
-  medición de tiempos en el sidebar. Pendientes: **(2) Nuevo pedido en
-  una sola pantalla** (cliente + ítems + total + avisos, un botón; quitar
-  la pestaña "Agregar ítems") y **(3) Inventario** = Ingredientes + Stock
+  medición de tiempos en el sidebar. Entrega 2 hecha (Nuevo pedido en
+  una sola pantalla + "Cambiar productos" en el detalle). Pendiente
+  **(3) Inventario** = Ingredientes + Stock
   en 6 pestañas (Resumen, Compra, Conteo/merma, Por reponer, Movimientos,
   Catálogo). Ambas aprobadas por el usuario. Velocidad: esperar los
   tiempos reales que muestra el sidebar antes de optimizar.
@@ -66,10 +66,11 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   la app en Streamlit Cloud ("Reboot app"); recargar código no basta.
 - Respaldar antes de migrar (`py respaldo_supabase.py <secrets.toml> .`
   desde `../respaldos_supabase/`; si no conecta, probar otra red) y ensayar el SQL en `BEGIN … ROLLBACK`.
-- En el PC de desarrollo la app **no corre localmente** (Control de
-  aplicaciones de Windows bloquea DLL de psycopg2/pandas). Se verifica con
-  `py -m py_compile`, pruebas con módulos simulados y SQLite en memoria, y
-  la prueba real es en Streamlit Cloud.
+- En el PC de desarrollo psycopg2 sigue bloqueado (Control de aplicaciones
+  de Windows), pero desde 2026-12-11 pandas carga y la red llega a
+  Supabase: `py -X utf8 pruebas/prueba_app_rollback.py <proyecto>
+  ../respaldos_supabase` corre la app completa con AppTest contra la base
+  real (pg8000) y todo se deshace con ROLLBACK. Úsalo antes de cada push.
 - Git: si dice "gitfile does not point to a valid repository", cambió el
   nombre de usuario de Windows; reescribir las rutas en `.git` de este
   worktree y en `../panaderia_sistema/.git/worktrees/panaderia_sistema-nube/gitdir`.

@@ -150,3 +150,26 @@ def verificar_disponibilidad(fecha: str, receta_id: int, cantidad: float,
         "libre_min": round(libre_min, 1),
         "cabe": tiempo_necesario <= libre_min,
     }
+
+
+def capacidad_items(fecha: str, items, recetas: list[dict],
+                    excluir_pedido_id: int | None = None) -> dict:
+    """Capacidad del día considerando un pedido en armado. `items` =
+    [(receta_id, cantidad)], `recetas` = recetas.datos_para_pedidos()["recetas"].
+    Informativo: no impide guardar (se puede sobrevender a propósito)."""
+    por_id = {r["id"]: r for r in recetas}
+    necesario = 0.0
+    for receta_id, cantidad in items:
+        r = por_id.get(receta_id)
+        if r and r["unidades_por_lote"] > 0:
+            necesario += r["tiempo_preparacion_min"] / r["unidades_por_lote"] * cantidad
+    disponible = obtener_configuracion()["horas_disponibles_dia"] * 60
+    comprometido = tiempo_comprometido_dia(fecha, excluir_pedido_id=excluir_pedido_id)
+    return {
+        "disponible_min": round(disponible, 1),
+        "comprometido_min": round(comprometido, 1),
+        "necesario_min": round(necesario, 1),
+        "libre_min": round(disponible - comprometido, 1),
+        "cabe": comprometido + necesario <= disponible,
+    }
+

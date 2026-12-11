@@ -364,6 +364,33 @@ def faltantes_pedido(pedido_id: int) -> list[dict]:
         conn.close()
 
 
+def faltantes_items(items, consumo_por_receta: dict, stock: list[dict]) -> list[dict]:
+    """Como `faltantes_pedido`, pero para ítems que todavía no están
+    guardados (pedido en armado). `items` = [(receta_id, cantidad)],
+    `consumo_por_receta` = recetas.datos_para_pedidos()["consumo"],
+    `stock` = listar_stock(). No consulta la base."""
+    necesario: dict[int, float] = {}
+    for receta_id, cantidad in items:
+        for ing_id, por_unidad in consumo_por_receta.get(receta_id, {}).items():
+            necesario[ing_id] = necesario.get(ing_id, 0.0) + por_unidad * cantidad
+    por_id = {i["id"]: i for i in stock}
+    faltantes = []
+    for ing_id, total in necesario.items():
+        ing = por_id.get(ing_id)
+        if ing is None:
+            continue
+        disponible = ing["stock_actual"]
+        if disponible < total - 1e-9:
+            faltantes.append({
+                "nombre": ing["nombre"],
+                "unidad_base": ing["unidad_base"],
+                "necesario": round(total, 4),
+                "disponible": max(disponible, 0.0),
+                "falta": round(total - max(disponible, 0.0), 4),
+            })
+    return sorted(faltantes, key=lambda f: f["nombre"])
+
+
 # --- Lectura -------------------------------------------------------------------
 
 @cache_lectura

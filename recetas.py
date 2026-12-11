@@ -358,3 +358,37 @@ def actualizar_margen_objetivo(receta_id: int, nuevo_margen: float) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+@cache_lectura
+def datos_para_pedidos() -> dict:
+    """Lo que necesita la pantalla de pedidos para calcular, sin ir a la
+    base en cada cambio, el total, la capacidad y los faltantes de un
+    pedido que se está armando:
+      - "recetas": [{id, nombre, precio_venta, tiempo_preparacion_min,
+        unidades_por_lote, activo}]
+      - "consumo": {receta_id: {ingrediente_id: cantidad por unidad}},
+        incluida la bolsa (1 por pan) si la receta tiene empaque."""
+    conn = conectar()
+    try:
+        recetas = [dict(f) for f in conn.execute(
+            """SELECT id, nombre, precio_venta, tiempo_preparacion_min, unidades_por_lote,
+                      activo, empaque_ingrediente_id
+               FROM recetas ORDER BY nombre ASC"""
+        ).fetchall()]
+        filas = conn.execute(
+            "SELECT receta_id, ingrediente_id, cantidad FROM receta_ingredientes"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    consumo: dict[int, dict[int, float]] = {r["id"]: {} for r in recetas}
+    for f in filas:
+        if f["receta_id"] in consumo:
+            consumo[f["receta_id"]][f["ingrediente_id"]] = float(f["cantidad"])
+    for r in recetas:
+        emp = r.pop("empaque_ingrediente_id")
+        if emp is not None:
+            consumo[r["id"]][emp] = consumo[r["id"]].get(emp, 0.0) + 1.0
+    return {"recetas": recetas, "consumo": consumo}
+
