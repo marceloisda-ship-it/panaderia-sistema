@@ -658,6 +658,13 @@ de un pedido pasan de 2 consultas a 1 (ítems como `json_agg` por pedido);
 comparado contra los 73 pedidos reales: resultado idéntico. Con caché
 lleno la pantalla no consulta la base; se vacía tras cada guardado.
 
+Tercera medición (abrir un pedido confirmado): 6,9 s con solo "1
+consulta". El contador no veía las consultas hechas con `conn.cursor()`:
+`stock.faltantes_pedido_en_cursor` hacía 2 por ingrediente (~30 viajes).
+Ahora es 1 consulta (comparado con los 73 pedidos reales: mismos
+faltantes; local 1,8 s → 0,1 s por pedido) y el pool usa `_CursorMedido`,
+que cuenta todas las consultas.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica

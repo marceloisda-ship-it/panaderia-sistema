@@ -58,6 +58,27 @@ def metricas_consultas() -> dict:
             "segundos": getattr(_metricas, "segundos", 0.0)}
 
 
+class _CursorMedido(psycopg2.extras.RealDictCursor):
+    """Cursor que suma cada consulta a la medición de la pantalla. Va como
+    `cursor_factory` del pool, así cuenta tanto `conn.execute()` como las
+    consultas hechas con `conn.cursor()` (antes estas no se contaban, y
+    escondieron ~30 consultas al abrir un pedido)."""
+
+    def execute(self, query, vars=None):
+        inicio = time.perf_counter()
+        try:
+            return super().execute(query, vars)
+        finally:
+            _sumar_consulta(time.perf_counter() - inicio)
+
+    def executemany(self, query, vars_list):
+        inicio = time.perf_counter()
+        try:
+            return super().executemany(query, vars_list)
+        finally:
+            _sumar_consulta(time.perf_counter() - inicio)
+
+
 class _ConexionConExecute:
     """Envuelve una conexión psycopg2 tomada del pool para agregarle un
     método `.execute()` a nivel de conexión, igual que trae sqlite3
@@ -82,9 +103,7 @@ class _ConexionConExecute:
 
     def execute(self, query, params=None):
         cursor = self._conn.cursor()
-        inicio = time.perf_counter()
         cursor.execute(query, params or ())
-        _sumar_consulta(time.perf_counter() - inicio)
         return cursor
 
     def cursor(self):
@@ -121,7 +140,7 @@ def _pool() -> ThreadedConnectionPool:
         minconn=1,
         maxconn=10,
         dsn=st.secrets["postgres"]["url"],
-        cursor_factory=psycopg2.extras.RealDictCursor,
+        cursor_factory=_CursorMedido,
     )
 
 

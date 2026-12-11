@@ -328,17 +328,52 @@ def _uso_neto_pedido(cursor, pedido_id: int) -> dict[int, float]:
 def faltantes_pedido_en_cursor(cursor, pedido_id: int) -> list[dict]:
     """Ingredientes cuyo stock no alcanza para producir el pedido, contra el
     stock de hoy. Si el pedido ya tiene su stock descontado, no falta nada.
-    Cada fila: nombre, unidad_base, necesario, disponible, falta."""
-    if _uso_neto_pedido(cursor, pedido_id):
+    Cada fila: nombre, unidad_base, necesario, disponible, falta.
+
+    Todo en UNA consulta: antes eran 2 por ingrediente (ficha y stock), y
+    contra Supabase cada una es un viaje de red; abrir un pedido con una
+    receta de 15 ingredientes tardaba ~7 s."""
+    cursor.execute(
+        """WITH consumo AS (
+               SELECT ri.ingrediente_id, SUM(ri.cantidad * pi.cantidad) AS necesario
+               FROM pedido_items pi
+               JOIN receta_ingredientes ri ON ri.receta_id = pi.receta_id
+               WHERE pi.pedido_id = %(pedido)s
+               GROUP BY ri.ingrediente_id
+               UNION ALL
+               SELECT r.empaque_ingrediente_id, SUM(pi.cantidad)
+               FROM pedido_items pi
+               JOIN recetas r ON r.id = pi.receta_id
+               WHERE pi.pedido_id = %(pedido)s AND r.empaque_ingrediente_id IS NOT NULL
+               GROUP BY r.empaque_ingrediente_id
+           ), necesario AS (
+               SELECT ingrediente_id, SUM(necesario) AS necesario
+               FROM consumo GROUP BY ingrediente_id
+           )
+           SELECT i.nombre, i.unidad_base, n.necesario,
+                  (SELECT COALESCE(SUM(m.cantidad), 0) FROM movimientos_stock m
+                   WHERE m.ingrediente_id = i.id) AS disponible,
+                  EXISTS (
+                      SELECT 1 FROM movimientos_stock u
+                      WHERE u.pedido_id = %(pedido)s AND u.tipo = 'uso'
+                      GROUP BY u.ingrediente_id
+                      HAVING ROUND(SUM(u.cantidad)::numeric, 4) <> 0
+                  ) AS ya_descontado
+           FROM necesario n
+           JOIN ingredientes i ON i.id = n.ingrediente_id""",
+        {"pedido": pedido_id},
+    )
+    filas = cursor.fetchall()
+    if not filas or filas[0]["ya_descontado"]:
         return []
     faltantes = []
-    for ing_id, necesario in _consumo_pedido(cursor, pedido_id).items():
-        ing = _obtener_ingrediente(cursor, ing_id)
-        disponible = _stock_de(cursor, ing_id)
+    for f in filas:
+        necesario = float(f["necesario"])
+        disponible = round(float(f["disponible"]), 4)
         if disponible < necesario - 1e-9:
             faltantes.append({
-                "nombre": ing["nombre"],
-                "unidad_base": ing["unidad_base"],
+                "nombre": f["nombre"],
+                "unidad_base": f["unidad_base"],
                 "necesario": round(necesario, 4),
                 "disponible": max(disponible, 0.0),
                 "falta": round(necesario - max(disponible, 0.0), 4),
