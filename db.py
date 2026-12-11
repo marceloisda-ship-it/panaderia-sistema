@@ -14,6 +14,7 @@ una conexión TCP/TLS nueva contra Supabase en cada `conectar()`, que
 sale ~800ms por el handshake — con el pool baja a ~10-20ms).
 """
 
+import functools
 import threading
 import time
 import uuid
@@ -36,6 +37,10 @@ from psycopg2.pool import ThreadedConnectionPool
 # que el contador es por hilo (no se mezclan usuarios). Solo cuenta las
 # consultas reales: lo que sale del caché no pasa por aquí.
 _metricas = threading.local()
+
+# Marca, por hilo, que se está dentro de una función `cache_lectura`
+# (solo lectura): ahí `conectar()` entrega la conexión en autocommit.
+_estado = threading.local()
 
 
 def reiniciar_metricas() -> None:
@@ -99,7 +104,12 @@ class _ConexionConExecute:
 
     def close(self):
         try:
-            self._conn.rollback()
+            if self._conn.autocommit:
+                # Conexión de solo lectura: no abrió transacción, no hay
+                # nada que deshacer. Vuelve al pool en modo normal.
+                self._conn.autocommit = False
+            else:
+                self._conn.rollback()
         except psycopg2.Error:
             pass
         self._pool.putconn(self._conn, key=self._clave, close=self._conn.closed != 0)
@@ -128,6 +138,15 @@ def conectar() -> _ConexionConExecute:
     """
     clave = uuid.uuid4().hex
     conn = _pool().getconn(key=clave)
+    if getattr(_estado, "solo_lectura", False):
+        # Lecturas: sin transacción. psycopg2 manda un BEGIN aparte antes
+        # de la primera consulta y close() un ROLLBACK; contra Supabase
+        # (São Paulo) cada uno es un viaje de red (~0,14 s desde Streamlit
+        # Cloud), así que una lectura costaba 3 viajes en vez de 1.
+        try:
+            conn.autocommit = True
+        except psycopg2.Error:
+            pass
     return _ConexionConExecute(conn, _pool(), clave)
 
 
@@ -142,8 +161,20 @@ def cache_lectura(func):
     El caché se vacía solo en cada `commit()` (ver `_ConexionConExecute`),
     así que después de guardar algo nunca se muestra un dato viejo. El
     `ttl` es solo un respaldo por si alguien edita la base por fuera de la
-    app (panel de Supabase, migrar_datos.py)."""
-    return st.cache_data(ttl=600, show_spinner=False)(func)
+    app (panel de Supabase, migrar_datos.py).
+
+    Estas funciones solo leen, así que sus conexiones van en autocommit
+    (ver `conectar()`): un viaje de red por consulta en vez de tres."""
+    @functools.wraps(func)
+    def solo_lectura(*args, **kwargs):
+        previo = getattr(_estado, "solo_lectura", False)
+        _estado.solo_lectura = True
+        try:
+            return func(*args, **kwargs)
+        finally:
+            _estado.solo_lectura = previo
+
+    return st.cache_data(ttl=600, show_spinner=False)(solo_lectura)
 
 
 def inicializar_db() -> None:

@@ -640,6 +640,18 @@ página **Inventario** con 6 pestañas:
 - Pruebas: `pruebas/prueba_app_rollback.py` cubre las 6 pestañas y
   guardar una ficha. Pedidos #82–#83 gastados en pruebas.
 
+### 2026-12-11 — Velocidad: lecturas en un solo viaje de red
+
+Primer tiempo real reportado por el usuario: 2,7 s en total, 7 consultas,
+2,0 s en base (~0,29 s por consulta). La consulta en sí tarda
+milisegundos: el costo es la red entre Streamlit Cloud (EE.UU.) y
+Supabase (São Paulo), ~0,14 s por viaje. psycopg2 hacía 3 viajes por
+lectura (BEGIN, la consulta y ROLLBACK al cerrar). Ahora las funciones
+`cache_lectura` usan conexiones en autocommit (1 viaje); las escrituras
+no cambian. Si sigue lento, quedan dos opciones: invalidar el caché por
+tema en vez de vaciarlo entero en cada commit, o mover la base a una
+región de EE.UU.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica
