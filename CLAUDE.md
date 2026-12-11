@@ -12,24 +12,25 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `app.py` es solo interfaz.
 - Responde y escribe en español.
 
-## Dónde quedamos (2026-12-11)
-- **Stock (Etapa 4) validado por el usuario**: la app arranca con el
-  esquema v5, lo usa a diario y funciona bien; cargó inventario inicial y
-  mínimos de casi todos los ingredientes; el aviso de faltantes por pedido
-  funciona. Historia de v4/v5 e incidentes: ver bitácora en docs/manual.md.
-- Respaldo de Supabase hecho el 2026-12-11 (`../respaldos_supabase/2026-12-11_1535`);
-  esta vez la red del PC sí conectó.
-- **Rediseño de interfaz en curso** (pedido del usuario: ordenada, más
-  profesional y más rápida). Entrega 1 hecha: menú por grupos con
-  `st.navigation` (diccionario `PAGINAS` al final de `app.py`), página
-  Ajustes, Por cobrar propia, tema de marca en `.streamlit/config.toml`,
-  medición de tiempos en el sidebar. Entrega 2 hecha (Nuevo pedido en
-  una sola pantalla + "Cambiar productos" en el detalle; el usuario la
-  probó sin observaciones). Entrega 3 hecha: página **Inventario**
-  (Ingredientes + Stock, 6 pestañas). Rediseño completo; falta que el
-  usuario pruebe Inventario. Velocidad: 3 arreglos hechos con los
-  tiempos del sidebar (ver bitácora); seguir pidiendo números si algo está lento.
-- Después: anticipar faltantes de la semana (último ítem de la Etapa 4).
+## Dónde quedamos (2026-12-11, cierre)
+- **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
+  aplicados en la base; el usuario debe hacer "Reboot app" en Streamlit
+  Cloud si aún no lo hizo. Respaldo previo: `../respaldos_supabase/2026-12-11_1904`.
+- **Rediseño de interfaz terminado** (3 entregas: menú por grupos con
+  `st.navigation` y diccionario `PAGINAS` al final de `app.py`, página
+  Ajustes, tema en `.streamlit/config.toml`; Nuevo pedido en una pantalla;
+  página **Inventario** de 6 pestañas). El usuario probó las entregas 1 y 2
+  sin observaciones; **falta su visto bueno de Inventario**.
+- **Velocidad**: el sidebar muestra `⏱ s · consultas`. Con sus números
+  se hicieron 3 arreglos (lecturas en autocommit, pedidos+ítems en 1
+  consulta, faltantes de un pedido en 1 consulta en vez de ~30). Cada
+  consulta cuesta ~0,19 s de red (Streamlit Cloud ↔ São Paulo). Falta
+  que el usuario confirme los tiempos nuevos. Si sigue lento: invalidar
+  el caché por tema, o mover la base a EE.UU. (ver bitácora).
+- **Luz medida**: queque y los 4 pan de pascua = 0,29 kWh medido. El
+  usuario irá midiendo los panes; con la primera medición de un pan,
+  revisar si el factor de descuento (55 %) para los no medidos está corto.
+- Siguiente: anticipar faltantes de la semana (último ítem de la Etapa 4).
 
 ## Decisiones tomadas (no re-preguntar)
 - **Ingrediente** = solo lo que lleva el pan. **Insumo** = todo lo demás
