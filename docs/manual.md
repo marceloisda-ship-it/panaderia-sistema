@@ -665,6 +665,24 @@ Ahora es 1 consulta (comparado con los 73 pedidos reales: mismos
 faltantes; local 1,8 s → 0,1 s por pedido) y el pool usa `_CursorMedido`,
 que cuenta todas las consultas.
 
+### 2026-12-11 — Luz medida por receta (esquema v6)
+
+El usuario midió con medidor el programa de queque / pan de pascua:
+**0,29 kWh** por pan (el teórico cargado era 1,1 kWh; real ≈ 26 %).
+- Columna nueva `recetas.consumo_kwh_medido` (BOOLEAN, default FALSE;
+  `VERSION_ESQUEMA = 6`). Si es TRUE el kWh se usa tal cual; si no, se
+  multiplica por `factor_descuento_luz` (hoy 55 %), que solo corrige el
+  teórico.
+- Recetas → Detalle de receta → Luz: casilla "Consumo medido con
+  medidor" y el costo de luz por unidad resultante. También al crear.
+- Cargado 0,29 kWh medido en Queque, Queque de Naranja y los 4 Pan de
+  Pascua (ids 10, 15, 12, 13, 14, 16): luz $148 → $71 por unidad. Los
+  panes siguen con el teórico hasta que el usuario los mida (los irá
+  completando él).
+- Respaldo previo: `respaldos_supabase/2026-12-11_1904`. Columna y datos
+  aplicados directo en la base (ensayado antes con ROLLBACK); la
+  migración en `inicializar_db` queda idempotente.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica

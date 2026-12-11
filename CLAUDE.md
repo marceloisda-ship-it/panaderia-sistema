@@ -27,8 +27,8 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   una sola pantalla + "Cambiar productos" en el detalle; el usuario la
   probó sin observaciones). Entrega 3 hecha: página **Inventario**
   (Ingredientes + Stock, 6 pestañas). Rediseño completo; falta que el
-  usuario pruebe Inventario. Velocidad: esperar los
-  tiempos reales que muestra el sidebar antes de optimizar.
+  usuario pruebe Inventario. Velocidad: 3 arreglos hechos con los
+  tiempos del sidebar (ver bitácora); seguir pidiendo números si algo está lento.
 - Después: anticipar faltantes de la semana (último ítem de la Etapa 4).
 
 ## Decisiones tomadas (no re-preguntar)
@@ -49,6 +49,10 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   a recibido/confirmado o se elimina el pedido; **cancelar no devuelve**.
   Se permite stock negativo. El aviso de faltantes no bloquea.
 - La cantidad por ingrediente en recetas es **por unidad (un pan)**.
+- Luz por receta: si el usuario la midió con medidor se marca
+  `consumo_kwh_medido` y no se aplica el factor de descuento (2026-12-11).
+  Primera medición: queque/pan de pascua 0,29 kWh por pan; el resto los
+  irá midiendo y cargando él en Recetas → Detalle.
 - Insumos que no son empaque (papel mantequilla, guantes, limpieza) **no**
   se descuentan por pan: no son el centro del negocio; se controlan solo
   con compras, conteo y merma. (Decidido 2026-12-11.)

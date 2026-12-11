@@ -17,7 +17,8 @@ Concepto clave — el costo final de una receta tiene tres componentes:
 El costo de luz y el de mano de obra son propios de cada receta, pero se
 prorratean distinto porque cada pan se hornea en su propia panificadora:
 - Luz: consumo del programa de esa receta (`consumo_kwh_programa`, kWh) x
-  tarifa — NO se divide por `unidades_por_lote`, porque cada pan gasta su
+  tarifa (x factor de descuento solo si no es un consumo medido,
+  `consumo_kwh_medido`) — NO se divide por `unidades_por_lote`, porque cada pan gasta su
   propio ciclo completo de energía sin importar cuántos se preparen juntos.
 - Mano de obra: tiempo activo para dejar lista una sesión de preparación
   (`tiempo_preparacion_min`) dividido por cuántos panes rinde esa sesión
@@ -36,7 +37,8 @@ import costos_indirectos
 
 def crear_receta(nombre: str, precio_venta: float, margen_objetivo: float = 0.4,
                   notas: str | None = None, tiempo_preparacion_min: float = 0.0,
-                  unidades_por_lote: int = 1, consumo_kwh_programa: float = 0.0) -> int:
+                  unidades_por_lote: int = 1, consumo_kwh_programa: float = 0.0,
+                  consumo_kwh_medido: bool = False) -> int:
     """Crea una nueva receta (sin ingredientes todavía) y retorna su id."""
     if precio_venta < 0:
         raise ValueError("El precio de venta no puede ser negativo")
@@ -54,11 +56,12 @@ def crear_receta(nombre: str, precio_venta: float, margen_objetivo: float = 0.4,
         cursor = conn.cursor()
         cursor.execute(
             """INSERT INTO recetas (nombre, precio_venta, margen_objetivo, notas,
-                                     tiempo_preparacion_min, unidades_por_lote, consumo_kwh_programa)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)
+                                     tiempo_preparacion_min, unidades_por_lote, consumo_kwh_programa,
+                                     consumo_kwh_medido)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                RETURNING id""",
             (nombre, precio_venta, margen_objetivo, notas, tiempo_preparacion_min,
-             unidades_por_lote, consumo_kwh_programa),
+             unidades_por_lote, consumo_kwh_programa, bool(consumo_kwh_medido)),
         )
         receta_id = cursor.fetchone()["id"]
         conn.commit()
@@ -86,17 +89,19 @@ def actualizar_mano_obra(receta_id: int, tiempo_preparacion_min: float, unidades
         conn.close()
 
 
-def actualizar_luz(receta_id: int, consumo_kwh_programa: float) -> None:
-    """Actualiza cuánto consume (en kWh por lote) el programa de la máquina
-    de pan que usa esta receta (base del costo de luz propio de la receta)."""
+def actualizar_luz(receta_id: int, consumo_kwh_programa: float, medido: bool = False) -> None:
+    """Actualiza cuánto consume (en kWh) el programa de la máquina de pan
+    que usa esta receta (base del costo de luz propio de la receta).
+    `medido=True`: el valor viene de un medidor y se usa tal cual; si no,
+    es el teórico de la máquina y se le aplica el factor de descuento."""
     if consumo_kwh_programa < 0:
         raise ValueError("El consumo del programa no puede ser negativo")
 
     conn = conectar()
     try:
         conn.execute(
-            "UPDATE recetas SET consumo_kwh_programa = %s WHERE id = %s",
-            (consumo_kwh_programa, receta_id),
+            "UPDATE recetas SET consumo_kwh_programa = %s, consumo_kwh_medido = %s WHERE id = %s",
+            (consumo_kwh_programa, bool(medido), receta_id),
         )
         conn.commit()
     finally:
@@ -206,8 +211,12 @@ def _calcular_costo(receta: dict, filas_ingredientes: list, config: dict) -> dic
     # consumo eléctrico no se abarata por preparar varios panes en la
     # misma sesión de trabajo (a diferencia de la mano de obra, que sí
     # se reparte porque el tiempo activo de preparación es compartido).
+    # Un consumo medido con medidor ya es el real: el factor de descuento
+    # solo corrige el teórico (potencia nominal x tiempo) de la máquina.
+    medido = bool(receta.get("consumo_kwh_medido"))
+    factor_luz = 1.0 if medido else config["factor_descuento_luz"]
     costo_indirecto_luz = (
-        receta["consumo_kwh_programa"] * config["tarifa_electrica_kwh"] * config["factor_descuento_luz"]
+        receta["consumo_kwh_programa"] * config["tarifa_electrica_kwh"] * factor_luz
     )
     # Con bolsa asignada manda su precio (una bolsa plástica y una de papel
     # no cuestan lo mismo); sin bolsa, el empaque fijo de la configuración.
@@ -237,6 +246,7 @@ def _calcular_costo(receta: dict, filas_ingredientes: list, config: dict) -> dic
         "tiempo_preparacion_min": receta["tiempo_preparacion_min"],
         "unidades_por_lote": receta["unidades_por_lote"],
         "consumo_kwh_programa": receta["consumo_kwh_programa"],
+        "consumo_kwh_medido": medido,
         "empaque_ingrediente_id": receta.get("empaque_ingrediente_id"),
         "empaque_nombre": receta.get("empaque_nombre"),
         "ingredientes": ingredientes,

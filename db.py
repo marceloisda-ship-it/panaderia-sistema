@@ -24,7 +24,7 @@ import uuid
 # de la inicialización: Streamlit Cloud, al recibir un push, recarga el
 # código sin reiniciar el proceso, y sin esta clave el caché viejo hacía
 # que la migración nueva nunca corriera (pasó el 2026-11-04).
-VERSION_ESQUEMA = 5
+VERSION_ESQUEMA = 6
 
 import streamlit as st
 import psycopg2
@@ -517,6 +517,14 @@ def inicializar_db() -> None:
             error TEXT,
             fecha_envio TEXT NOT NULL
         );
+    """)
+
+    # `recetas.consumo_kwh_medido`: el kWh de la receta se midió con un
+    # medidor (programa completo, un pan) y se usa tal cual; si es FALSE es
+    # el teórico de la máquina y se le aplica `factor_descuento_luz`.
+    # Agregado 2026-12-11 (v6) con la primera medición: queque/pan de pascua.
+    sentencias.append("""
+        ALTER TABLE recetas ADD COLUMN IF NOT EXISTS consumo_kwh_medido BOOLEAN NOT NULL DEFAULT FALSE;
     """)
 
     conn.execute("\n".join(sentencias))

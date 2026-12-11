@@ -7,6 +7,7 @@ Estos parámetros se guardan una sola vez (fila única en configuracion_costos)
 y se usan en recetas.py para calcular el costo final de cada receta:
 
     costo_indirecto_luz = receta.consumo_kwh_programa * tarifa_electrica_kwh * factor_descuento_luz
+                          (sin el factor si receta.consumo_kwh_medido: ya es el consumo real)
     costo_empaque        = costo_empaque_unidad  (monto fijo, igual para todas las recetas)
     costo_mano_obra      = (tiempo_preparacion_min / 60 * valor_hora_mano_obra) / unidades_por_lote
 

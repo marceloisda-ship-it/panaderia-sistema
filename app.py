@@ -535,14 +535,18 @@ def seccion_recetas():
             tiempo = col_t.number_input("Minutos para preparar un lote", min_value=0.0, step=5.0)
             unidades_lote = col_u.number_input("Unidades que rinde ese lote", min_value=1, step=1, value=1)
             consumo_kwh = st.number_input(
-                "Consumo del programa de la máquina para esta receta (kWh por lote)",
-                min_value=0.0, step=0.1,
+                "Consumo del programa de la máquina para esta receta (kWh por pan)",
+                min_value=0.0, step=0.01, format="%.2f",
+            )
+            kwh_medido = st.checkbox(
+                "Consumo medido con medidor (se usa tal cual, sin factor de descuento)"
             )
             enviado = st.form_submit_button("Crear receta")
         if enviado:
             try:
                 receta_id = mod_rec.crear_receta(
-                    nombre, precio_venta, margen / 100, notas or None, tiempo, unidades_lote, consumo_kwh
+                    nombre, precio_venta, margen / 100, notas or None, tiempo, unidades_lote, consumo_kwh,
+                    kwh_medido,
                 )
                 st.success(f"Receta creada con id {receta_id}. Ahora agrégale ingredientes en la pestaña siguiente.")
             except Exception as e:
@@ -724,19 +728,29 @@ def seccion_recetas():
                     mostrar_error(e)
 
             st.subheader("Luz de esta receta")
+            if d["consumo_kwh_medido"]:
+                origen = "medido con medidor, se usa tal cual"
+            else:
+                factor = mod_costos.obtener_configuracion()["factor_descuento_luz"]
+                origen = f"teórico de la máquina, se aplica el factor de descuento ({factor:.0%})"
+            kwh_txt = f"{d['consumo_kwh_programa']:.2f}".replace(".", ",")
             st.caption(
-                f"Actual: {d['consumo_kwh_programa']:.2f} kWh por lote de {d['unidades_por_lote']} unidades "
-                f"(programa de la máquina de pan que usa esta receta)"
+                f"Actual: {kwh_txt} kWh por pan ({origen}) → "
+                f"{_fmt_pesos(d['costo_indirecto_luz'])} de luz por unidad"
             )
             with st.form("form_luz_detalle"):
                 consumo_kwh = st.number_input(
-                    "Consumo del programa (kWh por lote)", min_value=0.0, step=0.1,
+                    "Consumo del programa (kWh por pan)", min_value=0.0, step=0.01, format="%.2f",
                     value=float(d["consumo_kwh_programa"]),
+                )
+                kwh_medido = st.checkbox(
+                    "Consumo medido con medidor (se usa tal cual, sin factor de descuento)",
+                    value=d["consumo_kwh_medido"],
                 )
                 enviado = st.form_submit_button("Actualizar luz")
             if enviado:
                 try:
-                    mod_rec.actualizar_luz(receta_id, consumo_kwh)
+                    mod_rec.actualizar_luz(receta_id, consumo_kwh, kwh_medido)
                     st.success("Luz actualizada.")
                     st.rerun()
                 except Exception as e:
@@ -929,7 +943,8 @@ def _ajustes_costos_indirectos():
         )
         factor_descuento_luz = st.number_input(
             "Factor de descuento sobre el consumo teórico del programa (%) — "
-            "la resistencia cicla por termostato así que el consumo real es menor al nominal",
+            "la resistencia cicla por termostato así que el consumo real es menor al nominal. "
+            "No se aplica a las recetas con consumo medido",
             min_value=0.0, max_value=100.0, step=5.0,
             value=float(config["factor_descuento_luz"] * 100),
         )
