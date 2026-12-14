@@ -2,7 +2,7 @@
 
 Léelo junto con `docs/manual.md` (bitácora y hoja de ruta). Este archivo solo
 resume dónde quedó la última sesión y lo que no es obvio en el código.
-Última actualización: 2026-12-11.
+Última actualización: 2026-12-14.
 
 ## Cómo es el proyecto
 - App Streamlit en español para una panadería; base en **Supabase**
@@ -12,7 +12,9 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `app.py` es solo interfaz.
 - Responde y escribe en español.
 
-## Dónde quedamos (2026-12-11, cierre)
+## Dónde quedamos (2026-12-14)
+- **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
+  pestaña Incobrables en Por cobrar. Falta que el usuario lo pruebe.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
   aplicados en la base; el usuario debe hacer "Reboot app" en Streamlit
   Cloud si aún no lo hizo. Respaldo previo: `../respaldos_supabase/2026-12-11_1904`.
@@ -54,6 +56,8 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `consumo_kwh_medido` y no se aplica el factor de descuento (2026-12-11).
   Primera medición: queque/pan de pascua 0,29 kWh por pan; el resto los
   irá midiendo y cargando él en Recetas → Detalle.
+- Incobrable es una marca de pago (`pedidos.fecha_incobrable`), no un
+  estado, y no genera gasto en Caja: el ingreso nunca se registró.
 - Insumos que no son empaque (papel mantequilla, guantes, limpieza) **no**
   se descuentan por pan: no son el centro del negocio; se controlan solo
   con compras, conteo y merma. (Decidido 2026-12-11.)

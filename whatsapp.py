@@ -258,6 +258,8 @@ def enviar_recordatorio_pago(pedido_id: int) -> dict:
     pedido = mod_pedidos.detalle_pedido(pedido_id)
     if pedido["pagado"]:
         raise ErrorEnvioWhatsapp("Este pedido ya está pagado, no corresponde mandar un recordatorio.")
+    if pedido.get("fecha_incobrable"):
+        raise ErrorEnvioWhatsapp("Este pedido está marcado como incobrable, no corresponde mandar un recordatorio.")
     if not pedido["items"]:
         raise ErrorEnvioWhatsapp("El pedido no tiene ítems, no hay nada que cobrar.")
 

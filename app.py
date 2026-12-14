@@ -138,13 +138,15 @@ def _marca_pago(p: dict) -> str:
     entregó sin pago."""
     if p["pagado"]:
         return " · pagado"
+    if p.get("fecha_incobrable"):
+        return " · incobrable"
     if p["estado"] == "entregado":
         return " · por cobrar"
     return ""
 
 
 def _es_por_cobrar(p: dict) -> bool:
-    return p["estado"] == "entregado" and not p["pagado"]
+    return p["estado"] == "entregado" and not p["pagado"] and not p.get("fecha_incobrable")
 
 
 # Estados que se pueden elegir en el filtro de Agenda y Línea de producción, en el
@@ -1299,6 +1301,8 @@ def _linea_estado_pago(pedido: dict) -> str:
         if pedido.get("fecha_pago"):
             detalle_pago += f", {pedido['fecha_pago']}"
         partes.append(detalle_pago + ")")
+    elif pedido.get("fecha_incobrable"):
+        partes.append(f"🚫 Incobrable desde el {pedido['fecha_incobrable']}")
     else:
         partes.append("Sin pagar" if pedido["estado"] != "entregado" else "💸 Por cobrar")
     if pedido.get("fecha_entregado"):
@@ -1444,6 +1448,8 @@ def _bloque_registrar_pago(pedido_id: int, pedido: dict):
         st.caption(
             "Entregado sin pago"
             + (f" hace {dias} día(s)" if dias is not None else "")
+            + (". Está marcado como incobrable: si al final pagó, regístralo aquí y la marca se quita sola"
+               if pedido.get("fecha_incobrable") else "")
             + "."
         )
         contenedor = st.container()
@@ -1491,6 +1497,58 @@ def _ajustes_cobranza():
                 mostrar_error(e)
 
 
+def _bloque_marcar_incobrable(p: dict):
+    """Dar por perdido un pedido. El interruptor evita marcarlo con un solo
+    toque por error."""
+    if not st.toggle("No va a pagar: marcar como incobrable", key=f"tg_incobrable_{p['id']}"):
+        return
+    with st.form(f"form_incobrable_{p['id']}"):
+        st.caption(
+            "El pedido sale de Por cobrar y de los avisos, y queda en la pestaña Incobrables. "
+            "No cambia Caja: ese ingreso nunca se registró. Se puede deshacer."
+        )
+        motivo = st.text_input("Motivo (opcional)", placeholder="Ej.: no responde los mensajes",
+                               key=f"motivo_incobrable_{p['id']}")
+        enviado = st.form_submit_button("Marcar como incobrable")
+    if enviado:
+        try:
+            mod_pedidos.marcar_incobrable(p["id"], motivo)
+            st.toast(f"Pedido #{p['id']} marcado como incobrable.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
+
+
+def _vista_incobrables():
+    """Pedidos dados por perdidos: cuánto suman y por qué. Desde aquí se
+    registra un pago tardío o se devuelve el pedido a Por cobrar."""
+    pedidos = mod_pedidos.listar_incobrables()
+    c1, c2 = st.columns(2)
+    c1.metric("Pedidos incobrables", len(pedidos))
+    c2.metric("Monto perdido", _fmt_pesos(sum(p["total"] for p in pedidos)))
+    if not pedidos:
+        st.info("No hay pedidos incobrables. Se marcan desde la pestaña Por cobrar, abriendo el pedido.")
+        return
+
+    st.caption("Si alguien paga al final, abre el pedido y registra el pago: entra a Caja y sale de esta lista.")
+    for p in pedidos:
+        with st.expander(f"#{p['id']} · {p['cliente_nombre']} · {_fmt_pesos(p['total'])} · "
+                         f"incobrable desde el {p['fecha_incobrable']}"):
+            st.caption(f"Entregado el {p['fecha_entregado'] or p['fecha_entrega']}")
+            if p["motivo_incobrable"]:
+                st.write(f"Motivo: {p['motivo_incobrable']}")
+            if p["cliente_telefono"]:
+                st.caption(f"Teléfono: {p['cliente_telefono']}")
+            _form_registrar_pago(p["id"], "incobrable")
+            if st.button("Volver a Por cobrar", icon=":material/undo:", key=f"btn_desmarcar_{p['id']}"):
+                try:
+                    mod_pedidos.desmarcar_incobrable(p["id"])
+                    st.toast(f"Pedido #{p['id']} volvió a Por cobrar.")
+                    st.rerun()
+                except Exception as e:
+                    mostrar_error(e)
+
+
 def _vista_por_cobrar():
     """Pedidos entregados sin pagar: cuánto se debe, hace cuántos días se
     entregó y a cuáles ya toca recordarles el pago."""
@@ -1509,7 +1567,7 @@ def _vista_por_cobrar():
         st.success("No hay pedidos por cobrar. 🎉")
         return
 
-    st.caption("Del más antiguo al más reciente. Abre uno para registrar el pago.")
+    st.caption("Del más antiguo al más reciente. Abre uno para registrar el pago o marcarlo como incobrable.")
     for p in pedidos:
         marca = "🔔 " if p["toca_recordar"] else ""
         dias_txt = "hoy" if p["dias_desde_entrega"] == 0 else f"hace {p['dias_desde_entrega']} día(s)"
@@ -1518,6 +1576,7 @@ def _vista_por_cobrar():
             if p["cliente_telefono"]:
                 st.caption(f"Teléfono: {p['cliente_telefono']}")
             _form_registrar_pago(p["id"], "por_cobrar")
+            _bloque_marcar_incobrable(p)
 
 
 def _fmt_pesos(valor: float) -> str:
@@ -1994,6 +2053,11 @@ def seccion_clientes():
                 st.caption(f"Tel: {hist['telefono'] or '—'} · Dirección: {hist['direccion'] or '—'}")
             if hist["notas"]:
                 st.caption(f"Notas: {hist['notas']}")
+            if hist["cantidad_incobrables"]:
+                st.warning(
+                    f"🚫 Tiene {hist['cantidad_incobrables']} pedido(s) que nunca pagó, "
+                    f"por {_fmt_pesos(hist['total_incobrable'])}."
+                )
 
             st.subheader("Editar ficha")
             with st.form("form_editar_cliente"):
@@ -2138,7 +2202,10 @@ def seccion_dashboard():
 # --- Secciones nuevas: Por cobrar y Ajustes -----------------------------
 
 def seccion_por_cobrar():
-    _vista_por_cobrar()
+    if selector_vista(["Por cobrar", "Incobrables"], key="vista_por_cobrar") == "Incobrables":
+        _vista_incobrables()
+    else:
+        _vista_por_cobrar()
 
 
 def seccion_ajustes():

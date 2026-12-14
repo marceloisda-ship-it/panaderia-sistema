@@ -83,6 +83,7 @@ def historial_cliente(cliente_id: int) -> dict:
 
         pedidos_filas = conn.execute(
             """SELECT p.id, p.fecha_entrega, p.estado, p.pagado,
+                      (p.fecha_incobrable IS NOT NULL) AS incobrable,
                       COALESCE(SUM(pi.cantidad * pi.precio_unitario), 0) AS total
                FROM pedidos p
                LEFT JOIN pedido_items pi ON pi.pedido_id = p.id
@@ -119,6 +120,9 @@ def historial_cliente(cliente_id: int) -> dict:
     cliente["pedidos"] = pedidos_list
     cliente["cantidad_pedidos"] = len(pedidos_list)
     cliente["total_gastado"] = round(total_gastado, 2)
+    incobrables = [p for p in pedidos_list if p["incobrable"]]
+    cliente["cantidad_incobrables"] = len(incobrables)
+    cliente["total_incobrable"] = round(sum(p["total"] for p in incobrables), 2)
     cliente["receta_favorita"] = receta_favorita["nombre"] if receta_favorita else None
     return cliente
 

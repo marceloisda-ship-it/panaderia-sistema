@@ -23,6 +23,12 @@ todavía sin pagar, o pagado por adelantado antes de entregarse.
 `entregar_y_cobrar` hace las dos juntas (el caso de pago al recibir).
 Al registrar el pago se genera automáticamente el ingreso en Flujo de
 caja (ver caja.py) y, si aplica, el gasto por comisión.
+
+Un pedido entregado que nunca se pagó se puede dar por perdido
+(`marcar_incobrable`): sale de "por cobrar", pero sigue 'entregado' y no
+genera movimientos en Caja (el ingreso nunca se registró, así que
+anotarlo como gasto restaría la pérdida dos veces). Si al final paga,
+`registrar_pago` funciona igual y quita la marca.
 """
 
 from datetime import date, datetime, timedelta
@@ -479,11 +485,11 @@ def actualizar_dias_recordatorio(dias: int) -> None:
 
 @cache_lectura
 def listar_por_cobrar() -> list[dict]:
-    """Pedidos entregados y todavía sin pagar, del más antiguo al más
-    reciente. Cada uno trae `dias_desde_entrega` y `toca_recordar` (si ya
+    """Pedidos entregados y todavía sin pagar (sin los incobrables), del
+    más antiguo al más reciente. Cada uno trae `dias_desde_entrega` y `toca_recordar` (si ya
     pasaron los días configurados en `configuracion_cobranza`)."""
     pedidos = _listar_pedidos_con_items(
-        ["p.estado = 'entregado'", "NOT p.pagado"], [],
+        ["p.estado = 'entregado'", "NOT p.pagado", "p.fecha_incobrable IS NULL"], [],
         "COALESCE(p.fecha_entregado, p.fecha_entrega) ASC, p.id ASC",
     )
     umbral = obtener_configuracion_cobranza()["dias_recordatorio"]
@@ -493,6 +499,53 @@ def listar_por_cobrar() -> list[dict]:
         p["dias_desde_entrega"] = (hoy - entregado).days
         p["toca_recordar"] = p["dias_desde_entrega"] >= umbral
     return pedidos
+
+
+@cache_lectura
+def listar_incobrables() -> list[dict]:
+    """Pedidos dados por perdidos, del marcado más reciente al más antiguo."""
+    return _listar_pedidos_con_items(
+        ["p.estado = 'entregado'", "NOT p.pagado", "p.fecha_incobrable IS NOT NULL"], [],
+        "p.fecha_incobrable DESC, p.id DESC",
+    )
+
+
+def marcar_incobrable(pedido_id: int, motivo: str | None = None) -> None:
+    """Da por perdido un pedido entregado que no se pagó: sale de "por
+    cobrar" y de los avisos. No toca Caja ni stock. Se puede deshacer con
+    `desmarcar_incobrable`."""
+    conn = conectar()
+    try:
+        # Las condiciones van en el UPDATE para no marcar un pedido que
+        # otra persona acaba de cobrar desde otro dispositivo.
+        fila = conn.execute(
+            """UPDATE pedidos SET fecha_incobrable = %s, motivo_incobrable = %s
+               WHERE id = %s AND estado = 'entregado' AND NOT pagado AND fecha_incobrable IS NULL
+               RETURNING id""",
+            (date.today().isoformat(), (motivo or "").strip() or None, pedido_id),
+        ).fetchone()
+        if fila is None:
+            raise ValueError("Solo se puede marcar como incobrable un pedido entregado y sin pagar")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def desmarcar_incobrable(pedido_id: int) -> None:
+    """Deshace `marcar_incobrable`: el pedido vuelve a "por cobrar"."""
+    conn = conectar()
+    try:
+        fila = conn.execute(
+            """UPDATE pedidos SET fecha_incobrable = NULL, motivo_incobrable = NULL
+               WHERE id = %s AND fecha_incobrable IS NOT NULL
+               RETURNING id""",
+            (pedido_id,),
+        ).fetchone()
+        if fila is None:
+            raise ValueError("Este pedido no está marcado como incobrable")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @cache_lectura
@@ -680,7 +733,9 @@ def _registrar_pago_en_conn(conn, detalle: dict, pedido_id: int, medio_pago: str
     aplica) en Caja, usando la conexión/transacción de quien llama."""
     comision = mod_caja.calcular_comision(detalle["total"], medio_pago)
     conn.execute(
-        "UPDATE pedidos SET pagado = TRUE, medio_pago = %s, fecha_pago = %s WHERE id = %s",
+        """UPDATE pedidos SET pagado = TRUE, medio_pago = %s, fecha_pago = %s,
+                  fecha_incobrable = NULL, motivo_incobrable = NULL
+           WHERE id = %s""",
         (medio_pago, fecha, pedido_id),
     )
     movimiento_ingreso_id = mod_caja.registrar_movimiento(

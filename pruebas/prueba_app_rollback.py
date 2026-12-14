@@ -52,7 +52,7 @@ class Conn:
     def rollback(s): pass
     def close(s): pass
 db = types.ModuleType("db"); db.conectar = lambda: Conn(); db.cache_lectura = lambda f: f
-db.VERSION_ESQUEMA = 5; db.inicializar_db = lambda: None
+db.VERSION_ESQUEMA = 7; db.inicializar_db = lambda: None
 db.metricas_consultas = lambda: {"consultas": 0, "segundos": 0.0}; db.reiniciar_metricas = lambda: None
 sys.modules["db"] = db
 auth = types.ModuleType("auth"); auth.mostrar_login = lambda: None; auth.mostrar_sesion_activa = lambda: None
@@ -93,6 +93,7 @@ try:
     VISTAS = {
         "Pedidos": ("vista_pedidos", ["Planificación", "Agenda", "Nuevo pedido", "Línea de producción"]),
         "Flujo de caja": ("vista_caja", ["Registrar ingreso", "Registrar gasto", "Movimientos", "Reporte por período"]),
+        "Por cobrar": ("vista_por_cobrar", ["Por cobrar", "Incobrables"]),
         "Recetas": ("vista_recetas", ["Reporte de rentabilidad", "Crear receta", "Editar ingredientes", "Detalle de receta"]),
         "Inventario": ("vista_inventario", ["Resumen", "Registrar compra", "Contar / merma", "Por reponer", "Movimientos", "Catálogo"]),
         "Clientes": ("vista_clientes", ["Listado", "Agregar", "Ficha / Historial", "Reportes"]),
@@ -154,6 +155,50 @@ try:
     despues = Cur().execute("SELECT count(*) AS n FROM historial_precios_ingredientes WHERE ingrediente_id = %s", (ing["id"],)).fetchone()["n"]
     print("guardar sin cambiar precio, historial:", antes, "->", despues)
     assert antes == despues
+
+    # Por cobrar: marcar incobrable, deshacer, y pago tardío de un incobrable
+    def fila(i): return Cur().execute("SELECT estado, pagado, fecha_incobrable, motivo_incobrable FROM pedidos WHERE id = %s", (i,)).fetchone()
+    def n_caja(): return Cur().execute("SELECT count(*) AS n FROM movimientos_caja").fetchone()["n"]
+    def boton(etq, clave=None): return [b for b in at.button if b.label == etq and (clave is None or b.key == clave)][0]
+    def abrir(titulo, **estado):
+        """Sesión nueva en una página: tras un st.rerun(), AppTest conserva
+        widgets de la pantalla anterior y falla al volver a correr."""
+        global at
+        DESTINO["titulo"] = titulo
+        at = AppTest.from_file(os.path.join(PROY, "app.py"), default_timeout=180)
+        at.session_state["usuario"] = {"email": "prueba@x", "id": "1"}
+        for k, v in estado.items(): at.session_state[k] = v
+        at.run(); assert not errores(at), errores(at)
+    import pedidos as mp
+    mp.marcar_entregado(ult["id"]); pid = ult["id"]; caja0 = n_caja()
+    def marcar():
+        abrir("Por cobrar", vista_por_cobrar="Por cobrar")
+        at.toggle(key=f"tg_incobrable_{pid}").set_value(True).run()
+        at.text_input(key=f"motivo_incobrable_{pid}").set_value("no responde")
+        boton("Marcar como incobrable").click().run()
+        assert not errores(at), errores(at)
+    marcar(); f = fila(pid)
+    assert f["fecha_incobrable"] and f["motivo_incobrable"] == "no responde" and f["estado"] == "entregado" and not f["pagado"]
+    assert n_caja() == caja0 and pid not in [p["id"] for p in mp.listar_por_cobrar()]
+    try: mp.marcar_incobrable(pid); raise SystemExit("dejó marcar dos veces")
+    except ValueError: pass
+    import clientes as mc
+    assert mc.historial_cliente(cid)["cantidad_incobrables"] >= 1
+    abrir("Clientes", vista_clientes="Ficha / Historial")
+    sc = at.selectbox(key="sel_cliente_ficha")
+    nom = Cur().execute("SELECT nombre FROM clientes WHERE id = %s", (cid,)).fetchone()["nombre"]
+    sc.set_value([o for o in sc.options if nom in str(o)][0]).run()
+    assert any("nunca pagó" in w.value for w in at.warning)
+    abrir("Pedidos", **{"vista_pedidos": "Línea de producción", f"exp_pedido_{pid}": True})
+    assert any("Incobrable desde" in c.value for c in at.caption)
+    abrir("Por cobrar", vista_por_cobrar="Incobrables")
+    boton("Volver a Por cobrar", f"btn_desmarcar_{pid}").click().run()
+    assert fila(pid)["fecha_incobrable"] is None and pid in [p["id"] for p in mp.listar_por_cobrar()]
+    marcar(); mp.registrar_pago(pid, "efectivo"); f = fila(pid)
+    assert f["pagado"] and f["fecha_incobrable"] is None and n_caja() == caja0 + 1
+    try: mp.marcar_incobrable(pid); raise SystemExit("dejó marcar uno pagado")
+    except ValueError: pass
+    print("incobrables: OK")
     print("OK: todas las pruebas pasaron")
 finally:
     raw.rollback(); raw.close(); print("ROLLBACK")

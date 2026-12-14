@@ -24,7 +24,7 @@ import uuid
 # de la inicialización: Streamlit Cloud, al recibir un push, recarga el
 # código sin reiniciar el proceso, y sin esta clave el caché viejo hacía
 # que la migración nueva nunca corriera (pasó el 2026-11-04).
-VERSION_ESQUEMA = 6
+VERSION_ESQUEMA = 7
 
 import streamlit as st
 import psycopg2
@@ -525,6 +525,15 @@ def inicializar_db() -> None:
     # Agregado 2026-12-11 (v6) con la primera medición: queque/pan de pascua.
     sentencias.append("""
         ALTER TABLE recetas ADD COLUMN IF NOT EXISTS consumo_kwh_medido BOOLEAN NOT NULL DEFAULT FALSE;
+    """)
+
+    # `pedidos.fecha_incobrable`: cuándo se dio por perdido un pedido
+    # entregado que nunca se pagó (NULL = no es incobrable). Es una marca
+    # del eje de pago, no un estado: el pedido sigue 'entregado'.
+    # Agregado 2026-12-14 (v7).
+    sentencias.append("""
+        ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS fecha_incobrable TEXT;
+        ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS motivo_incobrable TEXT;
     """)
 
     conn.execute("\n".join(sentencias))

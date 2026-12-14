@@ -683,6 +683,24 @@ El usuario midió con medidor el programa de queque / pan de pascua:
   aplicados directo en la base (ensayado antes con ROLLBACK); la
   migración en `inicializar_db` queda idempotente.
 
+### 2026-12-14 — Pedidos incobrables (esquema v7)
+
+Pedido del usuario: poder dar por perdido un pedido que nunca se pagó.
+- Columnas nuevas `pedidos.fecha_incobrable` y `motivo_incobrable`. Es
+  una marca del eje de pago, no un estado: el pedido sigue `entregado`.
+- Por cobrar tiene dos pestañas: **Por cobrar** (cada pedido trae el
+  interruptor "No va a pagar: marcar como incobrable", con motivo
+  opcional) e **Incobrables** (monto perdido, pago tardío y "Volver a
+  Por cobrar"). Salen de los avisos, del resumen de Planificación y no
+  admiten recordatorio de WhatsApp.
+- **No genera movimiento en Caja**: el ingreso nunca se registró. Si al
+  final paga, `registrar_pago` crea el ingreso y quita la marca.
+- La ficha del cliente avisa cuántos pedidos nunca pagó y por cuánto.
+- Los rankings de Inicio (más vendidos, ganancia estimada) siguen
+  contando estos pedidos: miden lo pedido, no lo cobrado.
+- Respaldo previo `respaldos_supabase/2026-12-14_1549`; columnas ya
+  aplicadas en la base. Pedidos #87–#88 gastados en pruebas.
+
 ### Notas técnicas para retomar
 
 - **Cambios de esquema**: `db.inicializar_db()` crea las tablas y aplica
