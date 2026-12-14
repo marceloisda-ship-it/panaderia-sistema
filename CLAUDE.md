@@ -14,7 +14,7 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
 
 ## Dónde quedamos (2026-12-14)
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
-  pestaña Incobrables en Por cobrar. Falta que el usuario lo pruebe.
+  pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
   aplicados en la base; el usuario debe hacer "Reboot app" en Streamlit
   Cloud si aún no lo hizo. Respaldo previo: `../respaldos_supabase/2026-12-11_1904`.
@@ -73,6 +73,8 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
 ## Trampas conocidas
 - Cambios de esquema: subir `VERSION_ESQUEMA` en `db.py` **y** reiniciar
   la app en Streamlit Cloud ("Reboot app"); recargar código no basta.
+  También si `app.py` usa funciones nuevas de un módulo: sin reinicio
+  puede dar "module has no attribute" (pasó el 2026-12-14).
 - Respaldar antes de migrar (`py respaldo_supabase.py <secrets.toml> .`
   desde `../respaldos_supabase/`; si no conecta, probar otra red) y ensayar el SQL en `BEGIN … ROLLBACK`.
 - En el PC de desarrollo psycopg2 sigue bloqueado (Control de aplicaciones
