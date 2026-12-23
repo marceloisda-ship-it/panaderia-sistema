@@ -16,8 +16,10 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
 - **Retomamos WhatsApp (Etapa 5)**: textos de las 6 plantillas aprobados
   por el usuario y reglas decididas, todo en docs/manual.md → Etapa 5.
   Envío automático al cambiar estado, sin revisión previa, desde el número
-  WhatsApp Business dedicado. Por responder: si ese número está en la app
-  del celular (coexistencia) y si acepta los recordatorios a 3 y 7 días.
+  WhatsApp Business dedicado (está en la app de una tablet). Recordatorio:
+  uno solo a los 7 días. Bloqueo: la coexistencia exige un proveedor
+  (Tech Provider/Solution Partner); el usuario debe elegir entre un
+  proveedor o un número nuevo solo para avisos (ver Etapa 5).
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya

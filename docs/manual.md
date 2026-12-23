@@ -418,16 +418,24 @@ Reglas:
 - Cancelados e incobrables no reciben mensajes; sin teléfono no se envía.
 - Interruptor general en Ajustes y datos de transferencia en Ajustes
   (en la base, no en el repo, que es público).
-- Recordatorios (propuesta, por confirmar): a los 3 y 7 días de la
-  entrega, a las 10:00, lunes a sábado; luego nada automático. Proceso
+- Recordatorio (decidido 2026-12-23): **uno solo, a los 7 días** de la
+  entrega, a las 10:00, lunes a sábado; luego nada automático. Usar el
+  valor de Ajustes → Cobranza (hoy 3 días: el usuario debe dejarlo en 7). Proceso
   diario en GitHub Actions (cuidado: el repo es público, sus registros
   no deben mostrar datos de clientes).
 - Sobran del código actual `pedido_creado` y `pedido_pagado`.
 
 Pasos:
-- [ ] 1. Conectar el número dedicado a la Cloud API (si está en la app
-      WhatsApp Business del celular: modo coexistencia). Se prueba
-      directo con ese número, enviando al celular del usuario.
+- [ ] 1. Conectar el número dedicado a la Cloud API. Ese número está en
+      la app WhatsApp Business de una **tablet** y el usuario chatea ahí.
+      Hallazgo 2026-12-23: la "coexistencia" (app + Cloud API en el mismo
+      número) solo se activa con Embedded Signup desde la app de un
+      Solution Partner o Tech Provider; con una app de desarrollador
+      propia no está documentado. Tampoco está documentado si sirve con
+      la app en una tablet (Meta habla de "primary device"; se
+      desconecta tras ~14 días sin abrirla). Opciones: proveedor que
+      ofrezca coexistencia, o un número nuevo solo para avisos.
+      Pendiente de decisión del usuario.
 - [ ] 2. Enviar las 6 plantillas a aprobación (categoría Utilidad,
       idioma Español `es`).
 - [ ] 3. Código: envío al cambiar estado, sin duplicados, reintento,
