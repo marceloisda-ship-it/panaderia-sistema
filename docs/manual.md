@@ -435,7 +435,10 @@ Pasos:
       la app en una tablet (Meta habla de "primary device"; se
       desconecta tras ~14 días sin abrirla). Opciones: proveedor que
       ofrezca coexistencia, o un número nuevo solo para avisos.
-      Pendiente de decisión del usuario.
+      **Decidido 2026-12-23: número nuevo solo para avisos** (chip
+      prepago, no instalado en ninguna app de WhatsApp). La tablet sigue
+      igual para chatear. Los textos llevarán al final a qué número
+      escribir para consultas (requiere re-aprobar los textos).
 - [ ] 2. Enviar las 6 plantillas a aprobación (categoría Utilidad,
       idioma Español `es`).
 - [ ] 3. Código: envío al cambiar estado, sin duplicados, reintento,
