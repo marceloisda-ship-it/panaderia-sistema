@@ -20,6 +20,11 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   transferencia. Requiere "Reboot app". Falta: recordatorio diario a los 7
   días (GitHub Actions; el repo es público: sin datos de clientes en los
   registros). Detalle en docs/manual.md → Etapa 5.
+  **Al retomar:** el usuario avisa cuando Meta active las plantillas;
+  entonces activa el interruptor y probamos con un pedido a su número
+  personal (si falla, ver "📲 Avisos por WhatsApp" en el pedido). Le
+  quedaron pendientes: Reboot app, Ajustes → Cobranza a 7 días y cargar
+  los datos de transferencia.
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
