@@ -17,9 +17,11 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   por el usuario y reglas decididas, todo en docs/manual.md → Etapa 5.
   Envío automático al cambiar estado, sin revisión previa, desde el número
   WhatsApp Business dedicado (está en la app de una tablet). Recordatorio:
-  uno solo a los 7 días. La coexistencia exige un proveedor, así que se
-  decidió un **número nuevo solo para avisos** (chip prepago); la tablet
-  sigue para chatear (ver Etapa 5).
+  uno solo a los 7 días. El número del emprendimiento quedó en la Cloud
+  API **solo para avisos** (registrado, con pago y token en Secrets; prueba
+  de envío OK). Consultas: número personal del usuario, en el pie de
+  página de las plantillas. Siguiente: crear las 6 plantillas en Meta y
+  programar los envíos (ver Etapa 5).
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya

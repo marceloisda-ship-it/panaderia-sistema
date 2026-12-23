@@ -435,10 +435,17 @@ Pasos:
       la app en una tablet (Meta habla de "primary device"; se
       desconecta tras ~14 días sin abrirla). Opciones: proveedor que
       ofrezca coexistencia, o un número nuevo solo para avisos.
-      **Decidido 2026-12-23: número nuevo solo para avisos** (chip
-      prepago, no instalado en ninguna app de WhatsApp). La tablet sigue
-      igual para chatear. Los textos llevarán al final a qué número
-      escribir para consultas (requiere re-aprobar los textos).
+      **Decidido 2026-12-23:** el número del emprendimiento (el que
+      estaba en la tablet, con sesión ya cerrada) quedó registrado en la
+      Cloud API y pasa a ser **solo de avisos**. Las consultas de los
+      clientes van al número personal del usuario. Los 6 textos llevan un
+      **pie de página** fijo: "Número solo de avisos. Consultas: <número
+      personal>" (no se escribe aquí: el repo es público). No iniciar
+      sesión de WhatsApp con el número de avisos en ningún equipo: lo
+      sacaría de la Cloud API. Lo que los clientes escriban a ese número
+      no lo lee nadie (no hay webhooks).
+      - [x] Número registrado, método de pago, prueba de envío OK, token
+            permanente guardado en los Secrets de Streamlit.
 - [ ] 2. Enviar las 6 plantillas a aprobación (categoría Utilidad,
       idioma Español `es`).
 - [ ] 3. Código: envío al cambiar estado, sin duplicados, reintento,
