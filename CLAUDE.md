@@ -2,7 +2,7 @@
 
 Léelo junto con `docs/manual.md` (bitácora y hoja de ruta). Este archivo solo
 resume dónde quedó la última sesión y lo que no es obvio en el código.
-Última actualización: 2026-12-14.
+Última actualización: 2026-12-23.
 
 ## Cómo es el proyecto
 - App Streamlit en español para una panadería; base en **Supabase**
@@ -12,7 +12,12 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `app.py` es solo interfaz.
 - Responde y escribe en español.
 
-## Dónde quedamos (2026-12-14)
+## Dónde quedamos (2026-12-23)
+- **Retomamos WhatsApp (Etapa 5)**: textos de las 6 plantillas aprobados
+  por el usuario y reglas decididas, todo en docs/manual.md → Etapa 5.
+  Envío automático al cambiar estado, sin revisión previa, desde el número
+  WhatsApp Business dedicado. Por responder: si ese número está en la app
+  del celular (coexistencia) y si acepta los recordatorios a 3 y 7 días.
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya

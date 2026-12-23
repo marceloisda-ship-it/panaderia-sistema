@@ -389,20 +389,55 @@ Detalle de lo conversado, para cuando llegue su turno:
 
 ### Etapa 5 — Mensajes automáticos por WhatsApp
 
-Objetivo: que los mensajes de confirmación, "pedido listo" y cobranza
-salgan solos. Usa la WhatsApp Business Platform (Meta Cloud API); lo
-que hay que resolver antes:
+Objetivo: que los mensajes al cliente salgan solos cuando el usuario
+cambia el estado del pedido (a mano, como hoy). Mensajes estandarizados:
+el usuario **no** los revisa antes de enviar. Usa la WhatsApp Business
+Platform (Meta Cloud API) con el **número de WhatsApp Business dedicado**
+del negocio.
 
-- [ ] Verificación del negocio en Meta y número dedicado.
-- [ ] **Plantillas de mensaje aprobadas** por Meta (los mensajes que el
-      negocio inicia fuera de la ventana de 24 horas requieren plantilla).
-- [ ] Un envío automático ligado a los cambios de estado (confirmado,
-      listo) y un proceso programado diario para los recordatorios de
-      cobranza (ya se usa GitHub Actions para el keepalive; podría
-      servir también aquí).
+**Decidido el 2026-12-23** (textos aprobados por el usuario):
+
+| Momento | Plantilla | Texto |
+|---|---|---|
+| Pasa a Confirmado | `pedido_confirmado` | ¡Hola {{1}}! 👋 Confirmamos tu pedido #{{2}} para el {{3}}: {{4}}. Total: {{5}}. ¡Gracias por preferirnos! 🥖 |
+| Pasa a En producción | `pedido_en_horno` | 🔥 Tu pedido ya está en el horno. Te avisaremos apenas esté listo. |
+| Pasa a Listo | `pedido_listo` | ✨ Tu pedido está listo. Te escribiremos para coordinar la entrega. |
+| Entregado y pagado | `pedido_entregado` | ¡Gracias por tu preferencia, {{1}}! 🧡 Esperamos que disfrutes tu pedido. |
+| Entregado sin pagar | `pedido_entregado_por_pagar` | ¡Gracias por tu preferencia, {{1}}! 🧡 Esperamos que disfrutes tu pedido. El total pendiente es {{2}} y puedes transferir a: {{3}}. Si ya lo pagaste, ignora este mensaje. |
+| Sigue sin pagar | `recordatorio_pago` | Hola {{1}}, te recordamos que el pago de tu pedido #{{2}} del {{3}} ({{4}}) está pendiente. Puedes transferir a: {{5}}. Si ya lo pagaste, ignora este mensaje. ¡Gracias! |
+
+Variables: nombre = primer nombre del cliente; fecha legible; productos en
+una sola línea ("2 Pan Blanco, 1 Queque": Meta no acepta saltos de línea
+en las variables); total en pesos; datos de pago desde Ajustes.
+
+Reglas:
+- Sin mensajes duplicados: si un pedido vuelve atrás y avanza de nuevo,
+  no se reenvía un tipo ya enviado con éxito.
+- Si el envío falla, el cambio de estado se guarda igual; queda
+  registrado en `mensajes_whatsapp` y se puede reenviar desde el pedido.
+- Cancelados e incobrables no reciben mensajes; sin teléfono no se envía.
+- Interruptor general en Ajustes y datos de transferencia en Ajustes
+  (en la base, no en el repo, que es público).
+- Recordatorios (propuesta, por confirmar): a los 3 y 7 días de la
+  entrega, a las 10:00, lunes a sábado; luego nada automático. Proceso
+  diario en GitHub Actions (cuidado: el repo es público, sus registros
+  no deben mostrar datos de clientes).
+- Sobran del código actual `pedido_creado` y `pedido_pagado`.
+
+Pasos:
+- [ ] 1. Conectar el número dedicado a la Cloud API (si está en la app
+      WhatsApp Business del celular: modo coexistencia). Se prueba
+      directo con ese número, enviando al celular del usuario.
+- [ ] 2. Enviar las 6 plantillas a aprobación (categoría Utilidad,
+      idioma Español `es`).
+- [ ] 3. Código: envío al cambiar estado, sin duplicados, reintento,
+      registro visible en el pedido, interruptor y datos de pago en Ajustes.
+- [ ] 4. Credenciales (`phone_number_id`, `access_token`) en los Secrets
+      de Streamlit, pegadas por el usuario.
+- [ ] 5. Prueba completa con un pedido de prueba al número del usuario.
+- [ ] 6. Recordatorio diario programado.
 - [ ] Si se quiere recibir mensajes (crear pedidos desde el chat), hace
-      falta además un servicio que reciba los avisos de Meta, algo que
-      Streamlit por sí solo no hace.
+      falta un servicio que reciba los avisos de Meta (Etapa 7).
 
 ### Etapa 6 — Google Calendar
 
