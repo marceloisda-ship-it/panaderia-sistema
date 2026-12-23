@@ -24,7 +24,7 @@ import uuid
 # de la inicialización: Streamlit Cloud, al recibir un push, recarga el
 # código sin reiniciar el proceso, y sin esta clave el caché viejo hacía
 # que la migración nueva nunca corriera (pasó el 2026-11-04).
-VERSION_ESQUEMA = 7
+VERSION_ESQUEMA = 8
 
 import streamlit as st
 import psycopg2
@@ -534,6 +534,42 @@ def inicializar_db() -> None:
     sentencias.append("""
         ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS fecha_incobrable TEXT;
         ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS motivo_incobrable TEXT;
+    """)
+
+    # WhatsApp (Etapa 5, 2026-12-23): las 6 plantillas aprobadas reemplazan
+    # a las 4 del primer diseño (se mantienen en el CHECK por si hay
+    # registros viejos), `wamid` guarda el id que devuelve Meta y
+    # `configuracion_whatsapp` tiene el interruptor general y los datos de
+    # transferencia (en la base y no en el repo, que es público).
+    sentencias.append("""
+        ALTER TABLE mensajes_whatsapp ADD COLUMN IF NOT EXISTS wamid TEXT;
+        CREATE INDEX IF NOT EXISTS idx_mensajes_whatsapp_pedido ON mensajes_whatsapp (pedido_id);
+        DO $$
+        DECLARE r RECORD;
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = 'mensajes_whatsapp'::regclass AND contype = 'c'
+                  AND position('pedido_en_horno' in pg_get_constraintdef(oid)) > 0
+            ) THEN
+                FOR r IN
+                    SELECT conname FROM pg_constraint
+                    WHERE conrelid = 'mensajes_whatsapp'::regclass AND contype = 'c'
+                      AND position('pedido_creado' in pg_get_constraintdef(oid)) > 0
+                LOOP
+                    EXECUTE 'ALTER TABLE mensajes_whatsapp DROP CONSTRAINT ' || quote_ident(r.conname);
+                END LOOP;
+                ALTER TABLE mensajes_whatsapp ADD CONSTRAINT mensajes_whatsapp_tipo_check CHECK (tipo IN
+                    ('pedido_confirmado', 'pedido_en_horno', 'pedido_listo', 'pedido_entregado',
+                     'pedido_entregado_por_pagar', 'recordatorio_pago', 'pedido_creado', 'pedido_pagado'));
+            END IF;
+        END $$;
+        CREATE TABLE IF NOT EXISTS configuracion_whatsapp (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            envios_activos BOOLEAN NOT NULL DEFAULT FALSE,
+            datos_pago TEXT
+        );
+        INSERT INTO configuracion_whatsapp (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
     """)
 
     conn.execute("\n".join(sentencias))

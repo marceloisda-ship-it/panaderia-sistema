@@ -52,12 +52,17 @@ class Conn:
     def rollback(s): pass
     def close(s): pass
 db = types.ModuleType("db"); db.conectar = lambda: Conn(); db.cache_lectura = lambda f: f
-db.VERSION_ESQUEMA = 7; db.inicializar_db = lambda: None
+db.VERSION_ESQUEMA = 8; db.inicializar_db = lambda: None
 db.metricas_consultas = lambda: {"consultas": 0, "segundos": 0.0}; db.reiniciar_metricas = lambda: None
 sys.modules["db"] = db
 auth = types.ModuleType("auth"); auth.mostrar_login = lambda: None; auth.mostrar_sesion_activa = lambda: None
 sys.modules["auth"] = auth
 sys.path.insert(0, PROY); os.chdir(PROY)
+
+# Ninguna prueba debe llegar a Meta: cualquier envío real falla de inmediato.
+import requests as _rq
+def _sin_red(*a, **k): raise AssertionError("la prueba intentó conectarse a Meta de verdad")
+_rq.post = _sin_red
 
 from streamlit.testing.v1 import AppTest
 def errores(at):
@@ -76,6 +81,16 @@ def _nav(paginas, **kw):
                     return pg
     return elegido
 st.navigation = _nav
+
+# La línea de tiempo es un componente propio que AppTest no puede tocar:
+# se reemplaza por uno que devuelve el paso indicado en ELEGIDO[key].
+ELEGIDO = {}
+_orig_comp = st.components.v2.component
+def _comp(nombre, **kw):
+    if nombre != "linea_tiempo_pedido": return _orig_comp(nombre, **kw)
+    # Como el real, entrega el clic una sola vez (si no, cada st.rerun lo repetiría).
+    return lambda data=None, key=None, **k: types.SimpleNamespace(elegido=ELEGIDO.pop(key, None))
+st.components.v2.component = _comp
 
 def ir(at, titulo):
     DESTINO["titulo"] = titulo
@@ -97,7 +112,7 @@ try:
         "Recetas": ("vista_recetas", ["Reporte de rentabilidad", "Crear receta", "Editar ingredientes", "Detalle de receta"]),
         "Inventario": ("vista_inventario", ["Resumen", "Registrar compra", "Contar / merma", "Por reponer", "Movimientos", "Catálogo"]),
         "Clientes": ("vista_clientes", ["Listado", "Agregar", "Ficha / Historial", "Reportes"]),
-        "Ajustes": ("vista_ajustes", ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza"]),
+        "Ajustes": ("vista_ajustes", ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza", "WhatsApp"]),
     }
     for t, (clave, ops) in VISTAS.items():
         DESTINO["titulo"] = t
@@ -199,6 +214,55 @@ try:
     try: mp.marcar_incobrable(pid); raise SystemExit("dejó marcar uno pagado")
     except ValueError: pass
     print("incobrables: OK")
+
+    # WhatsApp: avisos al cambiar estado (envío simulado), sin duplicados,
+    # entrega sin pago con datos de transferencia, reenvío y apagado.
+    import whatsapp as mw
+    ENVIADOS = []
+    def _falso_envio(tel, plantilla, params):
+        ENVIADOS.append((tel, plantilla, list(params))); return "wamid.prueba"
+    mw._enviar_plantilla = _falso_envio; mw.api_configurada = lambda: True
+    Cur().execute("UPDATE clientes SET telefono = '9 1111 2222' WHERE id = %s", (cid,))
+    rid = Cur().execute("SELECT id FROM recetas WHERE activo ORDER BY id LIMIT 2").fetchall()
+    pw = mp.crear_pedido_completo(cid, "2026-12-29", [(rid[0]["id"], 2), (rid[1]["id"], 1)])
+    pw = pw["id"] if isinstance(pw, dict) else pw
+    mw.guardar_configuracion(True, "Banco Prueba, Cuenta 1, RUT 1-9")
+    def paso(estado):
+        ELEGIDO.clear(); ELEGIDO[f"linea_tiempo_{pw}"] = estado
+        abrir("Pedidos", **{"vista_pedidos": "Línea de producción", f"exp_pedido_{pw}": True})
+        ELEGIDO.clear()
+    def tipos(): return [e[1] for e in ENVIADOS]
+    paso("confirmado")
+    tel, pl, prm = ENVIADOS[-1]
+    assert tel == "+56911112222" and pl == "pedido_confirmado", ENVIADOS
+    assert prm[1] == str(pw) and prm[2] == "martes 29 de diciembre" and ", " in prm[3] and prm[4].startswith("$"), prm
+    print("  confirmado:", prm)
+    paso("en_produccion"); assert tipos()[-1] == "pedido_en_horno" and ENVIADOS[-1][2] == [str(pw)]
+    paso("confirmado"); paso("en_produccion")   # volver atrás y avanzar: sin repetir
+    assert tipos().count("pedido_confirmado") == 1 and tipos().count("pedido_en_horno") == 1, tipos()
+    paso("listo"); assert tipos()[-1] == "pedido_listo"
+    # Entregar sin pago desde el formulario
+    ELEGIDO[f"linea_tiempo_{pw}"] = "entregado"
+    abrir("Pedidos", **{"vista_pedidos": "Línea de producción", f"exp_pedido_{pw}": True})
+    ELEGIDO.clear()
+    [b for b in at.button if b.label == "Marcar entregado"][0].click().run()
+    assert not errores(at), errores(at)
+    assert tipos()[-1] == "pedido_entregado_por_pagar" and ENVIADOS[-1][2][2] == "Banco Prueba, Cuenta 1, RUT 1-9", ENVIADOS[-1]
+    # Recordatorio sin datos de pago: falla, queda registrado y se reenvía desde el pedido
+    mw.guardar_configuracion(True, "")
+    assert mw.enviar_aviso(pw, "recordatorio")["resultado"] == "fallido"
+    mw.guardar_configuracion(True, "Banco Prueba, Cuenta 1, RUT 1-9")
+    abrir("Pedidos", **{"vista_pedidos": "Línea de producción", f"exp_pedido_{pw}": True})
+    [b for b in at.button if b.label == "Reenviar: Recordatorio de pago"][0].click().run()
+    assert tipos()[-1] == "recordatorio_pago" and len(ENVIADOS[-1][2]) == 5, ENVIADOS[-1]
+    assert mw.enviar_aviso(pw, "recordatorio")["resultado"] == "omitido"   # una sola vez
+    # Apagado: no se envía ni se registra nada
+    mw.guardar_configuracion(False, "x"); n = len(ENVIADOS)
+    assert mw.enviar_aviso(pw, "entregado")["resultado"] == "omitido" and len(ENVIADOS) == n
+    reg = Cur().execute("SELECT tipo, estado FROM mensajes_whatsapp WHERE pedido_id = %s ORDER BY id", (pw,)).fetchall()
+    print("  registro:", [(x["tipo"], x["estado"]) for x in reg])
+    abrir("Ajustes", vista_ajustes="WhatsApp")
+    print("whatsapp: OK")
     print("OK: todas las pruebas pasaron")
 finally:
     raw.rollback(); raw.close(); print("ROLLBACK")

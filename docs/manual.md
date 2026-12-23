@@ -446,12 +446,15 @@ Pasos:
       no lo lee nadie (no hay webhooks).
       - [x] Número registrado, método de pago, prueba de envío OK, token
             permanente guardado en los Secrets de Streamlit.
-- [ ] 2. Enviar las 6 plantillas a aprobación (categoría Utilidad,
-      idioma Español `es`).
-- [ ] 3. Código: envío al cambiar estado, sin duplicados, reintento,
-      registro visible en el pedido, interruptor y datos de pago en Ajustes.
-- [ ] 4. Credenciales (`phone_number_id`, `access_token`) en los Secrets
-      de Streamlit, pegadas por el usuario.
+- [x] 2. Las 6 plantillas enviadas a revisión el 2026-12-23 (categoría
+      "Servicio" —así llama Meta a Utilidad—, tipo Predeterminado, idioma
+      Spanish = `es`, pie de página con el número de consultas, periodo de
+      validez activado al máximo: sin él caducan a los 10 minutos).
+- [x] 3. Código (2026-12-23, esquema v8): `whatsapp.enviar_aviso`,
+      llamado al cambiar estado (Línea de tiempo y formulario de entrega);
+      historial y "Reenviar" en el detalle del pedido; Ajustes → WhatsApp
+      con interruptor (apagado por defecto) y datos de transferencia.
+- [x] 4. Credenciales en los Secrets de Streamlit (pegadas por el usuario).
 - [ ] 5. Prueba completa con un pedido de prueba al número del usuario.
 - [ ] 6. Recordatorio diario programado.
 - [ ] Si se quiere recibir mensajes (crear pedidos desde el chat), hace
@@ -753,6 +756,29 @@ Pedido del usuario: poder dar por perdido un pedido que nunca se pagó.
   contando estos pedidos: miden lo pedido, no lo cobrado.
 - Respaldo previo `respaldos_supabase/2026-12-14_1549`; columnas ya
   aplicadas en la base. Pedidos #87–#88 gastados en pruebas.
+
+### 2026-12-23 — Avisos por WhatsApp (esquema v8)
+
+- Conexión con Meta hecha con el usuario: número del emprendimiento
+  registrado en la Cloud API solo para avisos, método de pago, prueba de
+  envío OK, token permanente en Secrets, 6 plantillas en revisión.
+- `whatsapp.py` reescrito para las 6 plantillas: `enviar_aviso(pedido,
+  momento)` nunca lanza; decide la plantilla (entregado pagado o sin
+  pagar), no repite un aviso ya enviado (ni al volver atrás), omite
+  cancelados/incobrables y pedidos que ya cambiaron de estado, registra
+  cada intento (con `wamid`). Productos en una línea ("2 Pan Blanco, 1
+  Queque"), fecha "martes 29 de diciembre", hora de Chile en el registro.
+- Base: `configuracion_whatsapp` (interruptor + datos de transferencia),
+  `mensajes_whatsapp.wamid`, CHECK de `tipo` con las plantillas nuevas.
+  Respaldo previo `respaldos_supabase/2026-12-23_1349`; migración ya
+  aplicada.
+- Prueba: `prueba_app_rollback.py` simula el envío (bloquea cualquier
+  conexión real a Meta) y recorre confirmado → en el horno → atrás y
+  adelante (sin repetir) → listo → entregado sin pago → recordatorio
+  fallido y reenviado → apagado. La línea de tiempo se simula con un
+  componente falso que entrega el clic una sola vez.
+- Las corridas de prueba gastaron los números de pedido hasta el #103.
+- Falta: el recordatorio diario a los 7 días (paso 6).
 
 ### Notas técnicas para retomar
 

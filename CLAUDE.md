@@ -13,15 +13,13 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
 - Responde y escribe en español.
 
 ## Dónde quedamos (2026-12-23)
-- **Retomamos WhatsApp (Etapa 5)**: textos de las 6 plantillas aprobados
-  por el usuario y reglas decididas, todo en docs/manual.md → Etapa 5.
-  Envío automático al cambiar estado, sin revisión previa, desde el número
-  WhatsApp Business dedicado (está en la app de una tablet). Recordatorio:
-  uno solo a los 7 días. El número del emprendimiento quedó en la Cloud
-  API **solo para avisos** (registrado, con pago y token en Secrets; prueba
-  de envío OK). Consultas: número personal del usuario, en el pie de
-  página de las plantillas. Siguiente: crear las 6 plantillas en Meta y
-  programar los envíos (ver Etapa 5).
+- **WhatsApp (Etapa 5)**: conexión con Meta lista (número del
+  emprendimiento solo para avisos, token en Secrets), 6 plantillas en
+  revisión y envíos programados (esquema v8, ya aplicado), **apagados**
+  hasta que el usuario los active en Ajustes → WhatsApp con sus datos de
+  transferencia. Requiere "Reboot app". Falta: recordatorio diario a los 7
+  días (GitHub Actions; el repo es público: sin datos de clientes en los
+  registros). Detalle en docs/manual.md → Etapa 5.
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya

@@ -27,6 +27,7 @@ import produccion as mod_prod
 import pedidos as mod_pedidos
 import clientes as mod_clientes
 import dashboard as mod_dash
+import whatsapp as mod_wa
 
 _T0 = time.perf_counter()
 reiniciar_metricas()
@@ -1364,6 +1365,8 @@ def _bloque_estado_pedido(pedido_id: int, pedido: dict):
             faltantes = mod_pedidos.actualizar_estado(pedido_id, elegido)
             entregas_abiertas.discard(pedido_id)
             st.toast(f"Pedido #{pedido_id}: {mod_pedidos.etiqueta_estado(elegido)}.")
+            if elegido in ("confirmado", "en_produccion", "listo"):
+                _aviso_whatsapp(pedido_id, elegido)
             if elegido == "en_produccion":
                 st.toast("Stock descontado según la receta.", icon="📦")
             if faltantes:
@@ -1391,6 +1394,60 @@ def _bloque_estado_pedido(pedido_id: int, pedido: dict):
         st.caption(f"Toca un paso para mover el pedido. Siguiente: **{boton}** — {ayuda}")
     else:
         st.caption("Ya está listo: avísale al cliente y toca **Entregado** cuando lo entregues.")
+
+
+def _aviso_whatsapp(pedido_id: int, momento: str):
+    """Manda el aviso al cliente tras un cambio de estado y lo informa con
+    un toast (sobrevive al st.rerun). Nunca frena el cambio de estado."""
+    r = mod_wa.enviar_aviso(pedido_id, momento)
+    if r["resultado"] == "enviado":
+        st.toast(f"📲 Aviso enviado al cliente: {mod_wa.PLANTILLAS[r['plantilla']]}.")
+    elif r["resultado"] == "fallido":
+        st.toast(f"⚠ No se pudo enviar el aviso por WhatsApp: {r['detalle']} "
+                 "Puedes reenviarlo desde el detalle del pedido.", icon="⚠️")
+
+
+def _bloque_whatsapp_pedido(pedido_id: int):
+    """Avisos enviados al cliente de este pedido, con reenvío de los que
+    fallaron. Solo aparece si los avisos están activos o ya hay registros."""
+    historial = mod_wa.historial_mensajes(pedido_id)
+    if not historial and not mod_wa.obtener_configuracion()["envios_activos"]:
+        return
+    enviados = {m["tipo"] for m in historial if m["estado"] == "enviado"}
+    if {"pedido_entregado", "pedido_entregado_por_pagar"} & enviados:
+        enviados |= {"pedido_entregado", "pedido_entregado_por_pagar"}
+    pendientes = []
+    for m in historial:  # del más reciente al más antiguo
+        if m["estado"] == "fallido" and m["tipo"] not in enviados and m["tipo"] not in pendientes \
+                and m["tipo"] in mod_wa.PLANTILLAS:
+            pendientes.append(m["tipo"])
+    titulo = f"📲 Avisos por WhatsApp ({len(enviados & set(mod_wa.PLANTILLAS))} enviado(s))"
+    if pendientes:
+        titulo += " · ⚠ con fallas"
+    with st.expander(titulo):
+        if not historial:
+            st.caption("Todavía no se le ha enviado ningún aviso de este pedido.")
+        else:
+            st.dataframe(
+                pd.DataFrame([{
+                    "Fecha": m["fecha_envio"].replace("T", " ")[:16],
+                    "Aviso": mod_wa.PLANTILLAS.get(m["tipo"], m["tipo"]),
+                    "Resultado": "✅ enviado" if m["estado"] == "enviado" else "❌ falló",
+                    "Detalle": m["error"] or "",
+                } for m in historial]),
+                width="stretch", hide_index=True,
+            )
+        for tipo in pendientes:
+            if st.button(f"Reenviar: {mod_wa.PLANTILLAS[tipo]}", icon=":material/send:",
+                         key=f"btn_reenviar_{tipo}_{pedido_id}"):
+                r = mod_wa.enviar_aviso(pedido_id, mod_wa.momento_de_plantilla(tipo))
+                if r["resultado"] == "enviado":
+                    st.toast("📲 Aviso reenviado.")
+                    st.rerun()
+                elif r["resultado"] == "fallido":
+                    st.error(f"No se pudo enviar: {r['detalle']}")
+                else:
+                    st.info(r["detalle"])
 
 
 def _bloque_entregar_pedido(pedido_id: int, pedido: dict):
@@ -1431,6 +1488,7 @@ def _bloque_entregar_pedido(pedido_id: int, pedido: dict):
                 _avisar_pago(pedido_id, medio, resultado)
             else:
                 st.toast(f"Pedido #{pedido_id} entregado.")
+            _aviso_whatsapp(pedido_id, "entregado")
             entregas = st.session_state.get("entregar_pedido_id")
             if isinstance(entregas, set):
                 entregas.discard(pedido_id)
@@ -1777,6 +1835,7 @@ def _detalle_pedido_completo(pedido_id: int):
 
     st.divider()
     _bloque_estado_pedido(pedido_id, pedido)
+    _bloque_whatsapp_pedido(pedido_id)
 
     if abierto:
         st.divider()
@@ -2210,7 +2269,7 @@ def seccion_por_cobrar():
 
 def seccion_ajustes():
     vista = selector_vista(
-        ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza"],
+        ["Costos indirectos", "Capacidad de producción", "Comisiones", "Cobranza", "WhatsApp"],
         key="vista_ajustes",
     )
     if vista == "Costos indirectos":
@@ -2222,6 +2281,42 @@ def seccion_ajustes():
     elif vista == "Cobranza":
         st.caption("Cuándo un pedido entregado sin pagar pasa a 'toca recordar' en Por cobrar.")
         _ajustes_cobranza()
+    elif vista == "WhatsApp":
+        _ajustes_whatsapp()
+
+
+def _ajustes_whatsapp():
+    config = mod_wa.obtener_configuracion()
+    if mod_wa.api_configurada():
+        st.success("Conexión con WhatsApp configurada (credenciales cargadas en los Secrets).",
+                   icon=":material/check_circle:")
+    else:
+        st.warning("Faltan las credenciales de WhatsApp en los Secrets de Streamlit "
+                   "(sección [whatsapp]). Sin ellas no se envía nada.")
+    st.caption(
+        "Al cambiar el estado de un pedido se le avisa al cliente, una sola vez por aviso: "
+        "Confirmado, En producción (\"en el horno\"), Listo y Entregado (si no pagó, el "
+        "mensaje incluye el monto y los datos de transferencia). Los cancelados e incobrables "
+        "no reciben avisos."
+    )
+    with st.form("form_whatsapp"):
+        activos = st.toggle("Enviar avisos automáticos a los clientes", value=config["envios_activos"])
+        datos_pago = st.text_input(
+            "Datos de transferencia (van en los mensajes de cobro, en una sola línea)",
+            value=config["datos_pago"],
+            placeholder="Ej.: Banco X, Cuenta Vista 123456, RUT 11.111.111-1, Nombre, correo@ejemplo.cl",
+        )
+        enviado = st.form_submit_button("Guardar")
+    if enviado:
+        try:
+            mod_wa.guardar_configuracion(activos, datos_pago)
+            st.success("Configuración de WhatsApp guardada.")
+            st.rerun()
+        except Exception as e:
+            mostrar_error(e)
+    if config["envios_activos"] and not config["datos_pago"]:
+        st.warning("Los avisos están activos pero faltan los datos de transferencia: "
+                   "el aviso de entrega sin pago y el recordatorio van a fallar.")
 
 
 # --- Navegación principal ------------------------------------------------

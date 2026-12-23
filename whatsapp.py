@@ -1,41 +1,36 @@
 """
 whatsapp.py
 -----------
-Envío de mensajes de WhatsApp Business (Meta Cloud API) en los puntos
-clave del ciclo de vida de un pedido: creado, confirmado, recordatorio
-de pago y pagado.
+Avisos automáticos al cliente por WhatsApp (Meta Cloud API) cuando el
+usuario cambia el estado de un pedido. Ver docs/manual.md → Etapa 5.
 
-Siempre se manda como "plantilla" (template) pre-aprobada por Meta, no
-como texto libre: WhatsApp exige plantillas para mensajes que inicia el
-negocio cuando el cliente no le escribió en las últimas 24h, que es el
-caso normal de estos avisos. Las 4 plantillas deben existir, estar
-aprobadas y tener exactamente estas variables (en este orden) en el
-Meta Business Manager antes de poder enviar algo:
+Se envía desde el número del emprendimiento, que quedó SOLO para avisos
+(nadie lee lo que los clientes respondan ahí). Siempre con plantillas
+aprobadas por Meta (categoría Servicio, idioma Spanish = "es"), con
+estas variables en este orden:
 
-    pedido_creado       {{1}} nombre  {{2}} pedido_id  {{3}} fecha
-                        {{4}} ítems   {{5}} total
-    pedido_confirmado   {{1}} nombre  {{2}} pedido_id  {{3}} fecha
-    recordatorio_pago   {{1}} nombre  {{2}} pedido_id  {{3}} fecha
-                        {{4}} ítems   {{5}} total
-    pedido_pagado       {{1}} nombre  {{2}} pedido_id  {{3}} total
-                        {{4}} medio_pago
+    pedido_confirmado           {{1}} nombre {{2}} n° {{3}} fecha {{4}} productos {{5}} total
+    pedido_en_horno             {{1}} n°
+    pedido_listo                {{1}} n°
+    pedido_entregado            {{1}} nombre                      (entregado y pagado)
+    pedido_entregado_por_pagar  {{1}} nombre {{2}} total {{3}} datos de pago
+    recordatorio_pago           {{1}} nombre {{2}} n° {{3}} fecha {{4}} total {{5}} datos de pago
 
-Credenciales en .streamlit/secrets.toml, sección [whatsapp]:
+Reglas: un mismo aviso no se manda dos veces con éxito al mismo pedido
+(si el pedido vuelve atrás y avanza otra vez, no se repite); un fallo no
+impide el cambio de estado y queda registrado en `mensajes_whatsapp`
+para reenviarlo; cancelados e incobrables no reciben avisos. Todo se
+apaga con el interruptor de Ajustes → WhatsApp (`configuracion_whatsapp`).
+
+Credenciales en los Secrets de Streamlit, sección [whatsapp]:
     phone_number_id = "..."  (Phone Number ID de Meta, no el número en sí)
-    access_token    = "..."  (token permanente de un System User de Meta)
-    api_version     = "v21.0"  (opcional; por defecto v21.0)
-
-Cada intento de envío (exitoso o fallido) queda registrado en la tabla
-mensajes_whatsapp (ver db.py) para poder revisar después qué mensajes
-no llegaron y por qué, y para no perder el rastro de reenvíos.
-
-Los teléfonos de clientes hoy se guardan como texto libre (ver
-clientes.py) — `normalizar_telefono` asume que todos son celulares
-chilenos y los deja en formato E.164 (+569XXXXXXXX) antes de enviar.
+    access_token    = "..."  (token permanente)
+    api_version     = "v21.0"  (opcional)
 """
 
 import re
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 import requests
@@ -44,7 +39,22 @@ import streamlit as st
 from db import conectar, cache_lectura
 import pedidos as mod_pedidos
 
-TIPOS_MENSAJE = ("pedido_creado", "pedido_confirmado", "recordatorio_pago", "pedido_pagado")
+# Plantilla → cómo se muestra en la app.
+PLANTILLAS = {
+    "pedido_confirmado": "Pedido confirmado",
+    "pedido_en_horno": "En el horno",
+    "pedido_listo": "Pedido listo",
+    "pedido_entregado": "Entregado (gracias)",
+    "pedido_entregado_por_pagar": "Entregado sin pagar (gracias + cobro)",
+    "recordatorio_pago": "Recordatorio de pago",
+}
+# Momento del pedido que dispara cada aviso (estado al que se pasa).
+MOMENTOS = ("confirmado", "en_produccion", "listo", "entregado", "recordatorio")
+_MOMENTO_DE_PLANTILLA = {
+    "pedido_confirmado": "confirmado", "pedido_en_horno": "en_produccion",
+    "pedido_listo": "listo", "pedido_entregado": "entregado",
+    "pedido_entregado_por_pagar": "entregado", "recordatorio_pago": "recordatorio",
+}
 
 _API_VERSION_POR_DEFECTO = "v21.0"
 
@@ -86,24 +96,27 @@ def _formato_pesos(monto: float) -> str:
 
 
 def _bloque_items(items: list[dict]) -> str:
-    # En una sola línea: Meta rechaza variables de plantilla con saltos de
-    # línea, tabs o más de 4 espacios seguidos (error 132018).
-    return " · ".join(
-        f"{item['cantidad']} x {item['nombre']} ({_formato_pesos(item['subtotal'])})"
-        for item in items
-    )
+    """"2 Pan Blanco, 1 Queque". En una sola línea: Meta rechaza variables
+    de plantilla con saltos de línea, tabs o más de 4 espacios seguidos."""
+    return ", ".join(f"{item['cantidad']} {item['nombre']}" for item in items)
 
 
-_MEDIOS_PAGO_LEGIBLES = {
-    "efectivo": "efectivo",
-    "debito": "débito",
-    "credito": "crédito",
-    "transferencia": "transferencia",
-}
+def _limpiar_parametro(texto: str) -> str:
+    """Deja una variable de plantilla como la acepta Meta: sin saltos de
+    línea ni tabs, sin espacios repetidos y nunca vacía."""
+    limpio = re.sub(r"\s+", " ", str(texto)).strip()
+    return limpio or "-"
+
+
+_DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+          "septiembre", "octubre", "noviembre", "diciembre")
 
 
 def _fecha_legible(fecha_iso: str) -> str:
-    return datetime.strptime(fecha_iso, "%Y-%m-%d").strftime("%d-%m-%Y")
+    """"lunes 29 de diciembre" (sin depender del idioma del servidor)."""
+    f = datetime.strptime(fecha_iso[:10], "%Y-%m-%d")
+    return f"{_DIAS[f.weekday()]} {f.day} de {_MESES[f.month - 1]}"
 
 
 def enlace_chat(telefono: str | None, texto: str) -> str | None:
@@ -152,9 +165,9 @@ def _enviar_plantilla(telefono_e164: str, nombre_plantilla: str, parametros: lis
         "template": {
             "name": nombre_plantilla,
             "language": {"code": "es"},
-            "components": [{
+            "components": [] if not parametros else [{
                 "type": "body",
-                "parameters": [{"type": "text", "text": str(p)} for p in parametros],
+                "parameters": [{"type": "text", "text": _limpiar_parametro(p)} for p in parametros],
             }],
         },
     }
@@ -186,11 +199,17 @@ def _enviar_plantilla(telefono_e164: str, nombre_plantilla: str, parametros: lis
         return ""
 
 
-def _registrar_envio(conn, pedido_id: int, tipo: str, telefono: str, estado: str, error: str | None) -> None:
+def _ahora_chile() -> str:
+    # El servidor de Streamlit Cloud no corre en hora de Chile.
+    return datetime.now(ZoneInfo("America/Santiago")).isoformat(timespec="seconds")[:19]
+
+
+def _registrar_envio(conn, pedido_id: int, tipo: str, telefono: str, estado: str,
+                     error: str | None, wamid: str | None = None) -> None:
     conn.execute(
-        """INSERT INTO mensajes_whatsapp (pedido_id, tipo, telefono, estado, error, fecha_envio)
-           VALUES (%s, %s, %s, %s, %s, %s)""",
-        (pedido_id, tipo, telefono, estado, error, datetime.now().isoformat(timespec="seconds")),
+        """INSERT INTO mensajes_whatsapp (pedido_id, tipo, telefono, estado, error, fecha_envio, wamid)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (pedido_id, tipo, telefono, estado, error, _ahora_chile(), wamid or None),
     )
 
 
@@ -210,83 +229,138 @@ def _enviar_y_registrar(pedido_id: int, tipo: str, telefono: str | None, paramet
             conn.commit()
             raise ErrorEnvioWhatsapp(str(e)) from e
 
-        _registrar_envio(conn, pedido_id, tipo, telefono_e164, "enviado", None)
+        _registrar_envio(conn, pedido_id, tipo, telefono_e164, "enviado", None, wamid)
         conn.commit()
         return {"telefono": telefono_e164, "wamid": wamid}
     finally:
         conn.close()
 
 
-def enviar_pedido_creado(pedido_id: int) -> dict:
-    """Avisa al cliente el detalle del pedido recién armado (ítems y
-    total) y le pide confirmar. Pensado para cuando ya se le agregaron
-    todos los ítems, no apenas se crea el pedido vacío."""
-    pedido = mod_pedidos.detalle_pedido(pedido_id)
-    if not pedido["items"]:
-        raise ErrorEnvioWhatsapp("El pedido no tiene ítems todavía — agrégalos antes de enviarlo.")
-
-    return _enviar_y_registrar(
-        pedido_id, "pedido_creado", pedido["cliente_telefono"],
-        [
-            pedido["cliente_nombre"].split()[0],
-            str(pedido_id),
-            _fecha_legible(pedido["fecha_entrega"]),
-            _bloque_items(pedido["items"]),
-            _formato_pesos(pedido["total"]),
-        ],
-    )
+@cache_lectura
+def obtener_configuracion() -> dict:
+    """Interruptor general y datos de transferencia (Ajustes → WhatsApp)."""
+    conn = conectar()
+    try:
+        fila = conn.execute(
+            "SELECT envios_activos, datos_pago FROM configuracion_whatsapp WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    if fila is None:
+        return {"envios_activos": False, "datos_pago": ""}
+    return {"envios_activos": bool(fila["envios_activos"]), "datos_pago": fila["datos_pago"] or ""}
 
 
-def enviar_pedido_confirmado(pedido_id: int) -> dict:
-    """Avisa que el pedido quedó confirmado y recuerda la fecha de entrega."""
-    pedido = mod_pedidos.detalle_pedido(pedido_id)
-    return _enviar_y_registrar(
-        pedido_id, "pedido_confirmado", pedido["cliente_telefono"],
-        [
-            pedido["cliente_nombre"].split()[0],
-            str(pedido_id),
-            _fecha_legible(pedido["fecha_entrega"]),
-        ],
-    )
+def guardar_configuracion(envios_activos: bool, datos_pago: str) -> None:
+    datos_pago = _limpiar_parametro(datos_pago) if (datos_pago or "").strip() else ""
+    conn = conectar()
+    try:
+        conn.execute(
+            """INSERT INTO configuracion_whatsapp (id, envios_activos, datos_pago) VALUES (1, %s, %s)
+               ON CONFLICT (id) DO UPDATE SET envios_activos = excluded.envios_activos,
+                                              datos_pago = excluded.datos_pago""",
+            (bool(envios_activos), datos_pago or None),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
-def enviar_recordatorio_pago(pedido_id: int) -> dict:
-    """Recordatorio de pago pendiente. A diferencia de los otros 3
-    mensajes, este no está atado a un cambio de estado del pedido: se
-    manda a mano, las veces que haga falta, mientras el pedido no esté
-    pagado (sea cual sea su estado — confirmado, entregado, etc.)."""
-    pedido = mod_pedidos.detalle_pedido(pedido_id)
-    if pedido["pagado"]:
-        raise ErrorEnvioWhatsapp("Este pedido ya está pagado, no corresponde mandar un recordatorio.")
-    if pedido.get("fecha_incobrable"):
-        raise ErrorEnvioWhatsapp("Este pedido está marcado como incobrable, no corresponde mandar un recordatorio.")
-    if not pedido["items"]:
-        raise ErrorEnvioWhatsapp("El pedido no tiene ítems, no hay nada que cobrar.")
-
-    return _enviar_y_registrar(
-        pedido_id, "recordatorio_pago", pedido["cliente_telefono"],
-        [
-            pedido["cliente_nombre"].split()[0],
-            str(pedido_id),
-            _fecha_legible(pedido["fecha_entrega"]),
-            _bloque_items(pedido["items"]),
-            _formato_pesos(pedido["total"]),
-        ],
-    )
+def momento_de_plantilla(plantilla: str) -> str:
+    return _MOMENTO_DE_PLANTILLA[plantilla]
 
 
-def enviar_pedido_pagado(pedido_id: int, medio_pago: str) -> dict:
-    """Confirma al cliente que su pago quedó registrado."""
-    pedido = mod_pedidos.detalle_pedido(pedido_id)
-    return _enviar_y_registrar(
-        pedido_id, "pedido_pagado", pedido["cliente_telefono"],
-        [
-            pedido["cliente_nombre"].split()[0],
-            str(pedido_id),
-            _formato_pesos(pedido["total"]),
-            _MEDIOS_PAGO_LEGIBLES.get(medio_pago, medio_pago),
-        ],
-    )
+def _ya_enviado(pedido_id: int, plantillas: tuple[str, ...]) -> bool:
+    conn = conectar()
+    try:
+        fila = conn.execute(
+            """SELECT 1 FROM mensajes_whatsapp
+               WHERE pedido_id = %s AND estado = 'enviado' AND tipo = ANY(%s) LIMIT 1""",
+            (pedido_id, list(plantillas)),
+        ).fetchone()
+    finally:
+        conn.close()
+    return fila is not None
+
+
+def _omitido(detalle: str, plantilla: str | None = None) -> dict:
+    return {"resultado": "omitido", "plantilla": plantilla, "detalle": detalle}
+
+
+def enviar_aviso(pedido_id: int, momento: str) -> dict:
+    """Envía el aviso que corresponde a `momento` (el estado al que acaba
+    de pasar el pedido, o 'recordatorio'). Nunca lanza excepciones: retorna
+    {"resultado": "enviado" | "fallido" | "omitido", "plantilla", "detalle"}
+    para que la interfaz avise sin frenar el cambio de estado.
+
+    'omitido' = no correspondía enviar nada (avisos apagados, sin
+    credenciales, ya enviado, pedido cancelado/incobrable, el pedido ya
+    no está en ese estado). Solo los envíos intentados quedan registrados."""
+    if momento not in MOMENTOS:
+        raise ValueError(f"momento debe ser uno de {MOMENTOS}")
+    try:
+        config = obtener_configuracion()
+        if not config["envios_activos"]:
+            return _omitido("Los avisos por WhatsApp están apagados (Ajustes → WhatsApp).")
+        if not api_configurada():
+            return _omitido("Faltan las credenciales de WhatsApp en los Secrets.")
+
+        pedido = mod_pedidos._detalle_pedido_sin_cache(pedido_id)
+        if pedido["estado"] == "cancelado" or pedido.get("fecha_incobrable"):
+            return _omitido("El pedido está cancelado o es incobrable.")
+        estado_esperado = "entregado" if momento == "recordatorio" else momento
+        if pedido["estado"] != estado_esperado:
+            return _omitido("El pedido ya no está en ese estado: el aviso dejó de corresponder.")
+
+        nombre = (pedido["cliente_nombre"] or "").split()[0] if pedido["cliente_nombre"] else "cliente"
+        numero = str(pedido_id)
+        total = _formato_pesos(pedido["total"])
+        datos_pago = config["datos_pago"]
+
+        if momento == "confirmado":
+            plantilla, grupo = "pedido_confirmado", ("pedido_confirmado",)
+            parametros = [nombre, numero, _fecha_legible(pedido["fecha_entrega"]),
+                          _bloque_items(pedido["items"]), total]
+        elif momento == "en_produccion":
+            plantilla, grupo, parametros = "pedido_en_horno", ("pedido_en_horno",), [numero]
+        elif momento == "listo":
+            plantilla, grupo, parametros = "pedido_listo", ("pedido_listo",), [numero]
+        elif momento == "entregado":
+            grupo = ("pedido_entregado", "pedido_entregado_por_pagar")
+            if pedido["pagado"]:
+                plantilla, parametros = "pedido_entregado", [nombre]
+            else:
+                plantilla, parametros = "pedido_entregado_por_pagar", [nombre, total, datos_pago]
+        else:  # recordatorio
+            if pedido["pagado"]:
+                return _omitido("El pedido ya está pagado.", "recordatorio_pago")
+            plantilla, grupo = "recordatorio_pago", ("recordatorio_pago",)
+            fecha = pedido.get("fecha_entregado") or pedido["fecha_entrega"]
+            parametros = [nombre, numero, _fecha_legible(fecha), total, datos_pago]
+
+        if momento in ("confirmado",) and not pedido["items"]:
+            return _omitido("El pedido no tiene productos.", plantilla)
+        if _ya_enviado(pedido_id, grupo):
+            return _omitido("Este aviso ya se le envió al cliente.", plantilla)
+
+        if plantilla in ("pedido_entregado_por_pagar", "recordatorio_pago") and not datos_pago:
+            conn = conectar()
+            try:
+                detalle = "Faltan los datos de transferencia (Ajustes → WhatsApp)."
+                _registrar_envio(conn, pedido_id, plantilla, pedido["cliente_telefono"] or "(sin teléfono)",
+                                 "fallido", detalle)
+                conn.commit()
+            finally:
+                conn.close()
+            return {"resultado": "fallido", "plantilla": plantilla, "detalle": detalle}
+
+        try:
+            _enviar_y_registrar(pedido_id, plantilla, pedido["cliente_telefono"], parametros)
+        except ErrorEnvioWhatsapp as e:
+            return {"resultado": "fallido", "plantilla": plantilla, "detalle": str(e)}
+        return {"resultado": "enviado", "plantilla": plantilla, "detalle": ""}
+    except Exception as e:  # nunca romper el cambio de estado por un aviso
+        return {"resultado": "fallido", "plantilla": None, "detalle": f"Error inesperado: {e}"}
 
 
 @cache_lectura
@@ -300,7 +374,7 @@ def historial_mensajes(pedido_id: int) -> list[dict]:
             """SELECT tipo, telefono, estado, error, fecha_envio
                FROM mensajes_whatsapp
                WHERE pedido_id = %s
-               ORDER BY fecha_envio DESC""",
+               ORDER BY fecha_envio DESC, id DESC""",
             (pedido_id,),
         ).fetchall()
         return [dict(f) for f in filas]
