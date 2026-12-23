@@ -400,8 +400,8 @@ del negocio.
 | Momento | Plantilla | Texto |
 |---|---|---|
 | Pasa a Confirmado | `pedido_confirmado` | ¡Hola {{1}}! 👋 Confirmamos tu pedido #{{2}} para el {{3}}: {{4}}. Total: {{5}}. ¡Gracias por preferirnos! 🥖 |
-| Pasa a En producción | `pedido_en_horno` | 🔥 Tu pedido ya está en el horno. Te avisaremos apenas esté listo. |
-| Pasa a Listo | `pedido_listo` | ✨ Tu pedido está listo. Te escribiremos para coordinar la entrega. |
+| Pasa a En producción | `pedido_en_horno` | 🔥 Tu pedido #{{1}} ya está en el horno. Te avisaremos apenas esté listo. |
+| Pasa a Listo | `pedido_listo` | ✨ Tu pedido #{{1}} está listo. Te escribiremos para coordinar la entrega. |
 | Entregado y pagado | `pedido_entregado` | ¡Gracias por tu preferencia, {{1}}! 🧡 Esperamos que disfrutes tu pedido. |
 | Entregado sin pagar | `pedido_entregado_por_pagar` | ¡Gracias por tu preferencia, {{1}}! 🧡 Esperamos que disfrutes tu pedido. El total pendiente es {{2}} y puedes transferir a: {{3}}. Si ya lo pagaste, ignora este mensaje. |
 | Sigue sin pagar | `recordatorio_pago` | Hola {{1}}, te recordamos que el pago de tu pedido #{{2}} del {{3}} ({{4}}) está pendiente. Puedes transferir a: {{5}}. Si ya lo pagaste, ignora este mensaje. ¡Gracias! |
