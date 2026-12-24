@@ -2,7 +2,7 @@
 
 Léelo junto con `docs/manual.md` (bitácora y hoja de ruta). Este archivo solo
 resume dónde quedó la última sesión y lo que no es obvio en el código.
-Última actualización: 2026-12-23.
+Última actualización: 2026-12-24.
 
 ## Cómo es el proyecto
 - App Streamlit en español para una panadería; base en **Supabase**
@@ -25,6 +25,11 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   personal (si falla, ver "📲 Avisos por WhatsApp" en el pedido). Le
   quedaron pendientes: Reboot app, Ajustes → Cobranza a 7 días y cargar
   los datos de transferencia.
+  2026-12-24: el usuario probó con un pedido y la conexión funciona: Meta
+  respondió #132001 ("Template name does not exist in the translation")
+  porque las 6 plantillas seguían "En revisión" (cuenta sana, sin avisos).
+  Se le recomendó apagar los avisos hasta que estén "Activa"; si el 25 en
+  la tarde siguen en revisión, escribir al soporte de Meta.
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
