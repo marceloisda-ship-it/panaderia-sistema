@@ -455,7 +455,8 @@ Pasos:
       historial y "Reenviar" en el detalle del pedido; Ajustes → WhatsApp
       con interruptor (apagado por defecto) y datos de transferencia.
 - [x] 4. Credenciales en los Secrets de Streamlit (pegadas por el usuario).
-- [ ] 5. Prueba completa con un pedido de prueba al número del usuario.
+- [x] 5. Prueba completa con un pedido de prueba al número del usuario
+      (2026-12-25: plantillas aprobadas por Meta; "funcionan a la perfección").
 - [ ] 6. Recordatorio diario programado.
 - [ ] Si se quiere recibir mensajes (crear pedidos desde el chat), hace
       falta un servicio que reciba los avisos de Meta (Etapa 7).

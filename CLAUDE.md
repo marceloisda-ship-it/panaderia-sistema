@@ -2,7 +2,7 @@
 
 Léelo junto con `docs/manual.md` (bitácora y hoja de ruta). Este archivo solo
 resume dónde quedó la última sesión y lo que no es obvio en el código.
-Última actualización: 2026-12-24.
+Última actualización: 2026-12-25.
 
 ## Cómo es el proyecto
 - App Streamlit en español para una panadería; base en **Supabase**
@@ -12,24 +12,13 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   `app.py` es solo interfaz.
 - Responde y escribe en español.
 
-## Dónde quedamos (2026-12-23)
-- **WhatsApp (Etapa 5)**: conexión con Meta lista (número del
-  emprendimiento solo para avisos, token en Secrets), 6 plantillas en
-  revisión y envíos programados (esquema v8, ya aplicado), **apagados**
-  hasta que el usuario los active en Ajustes → WhatsApp con sus datos de
-  transferencia. Requiere "Reboot app". Falta: recordatorio diario a los 7
-  días (GitHub Actions; el repo es público: sin datos de clientes en los
-  registros). Detalle en docs/manual.md → Etapa 5.
-  **Al retomar:** el usuario avisa cuando Meta active las plantillas;
-  entonces activa el interruptor y probamos con un pedido a su número
-  personal (si falla, ver "📲 Avisos por WhatsApp" en el pedido). Le
-  quedaron pendientes: Reboot app, Ajustes → Cobranza a 7 días y cargar
-  los datos de transferencia.
-  2026-12-24: el usuario probó con un pedido y la conexión funciona: Meta
-  respondió #132001 ("Template name does not exist in the translation")
-  porque las 6 plantillas seguían "En revisión" (cuenta sana, sin avisos).
-  Se le recomendó apagar los avisos hasta que estén "Activa"; si el 25 en
-  la tarde siguen en revisión, escribir al soporte de Meta.
+## Dónde quedamos (2026-12-25)
+- **WhatsApp (Etapa 5) funcionando** (2026-12-25): Meta aprobó las 6
+  plantillas y el usuario probó los avisos automáticos con éxito (número
+  del emprendimiento solo para avisos, token en Secrets, esquema v8).
+  Falta el paso 6: recordatorio de pago diario a los 7 días de la entrega,
+  10:00 lunes a sábado (GitHub Actions; el repo es público: sin datos de
+  clientes en los registros). Detalle en docs/manual.md → Etapa 5.
 - **Pedidos incobrables** (esquema v7, columnas ya aplicadas en la base):
   pestaña Incobrables en Por cobrar. Probado por el usuario, funciona.
 - **Esquema v6** (`recetas.consumo_kwh_medido`). Columna y datos ya
@@ -84,8 +73,8 @@ resume dónde quedó la última sesión y lo que no es obvio en el código.
   Etapa 4).
 - Etapa 3 (3 panificadoras): falta que el usuario responda si las
   máquinas son iguales (3 tandas en paralelo) o distintas.
-- Etapa 6 (Google Calendar) es independiente; Etapa 5 (WhatsApp) bloqueada
-  en Meta. Ver docs/manual.md.
+- Etapa 6 (Google Calendar) es independiente; Etapa 5 (WhatsApp) funcionando;
+  falta el recordatorio diario. Ver docs/manual.md.
 
 ## Trampas conocidas
 - Cambios de esquema: subir `VERSION_ESQUEMA` en `db.py` **y** reiniciar
